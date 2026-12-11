@@ -352,7 +352,7 @@ class StackController(object):
             self.jaws = _named(self.lib.jaws_for(h['urn']))
             je = self.lib.item(jaws.get('urn')) if jaws else None
             _fill(i.itemById('jaws'), sorted(self.jaws) or [NONE], _label(self.jaws, je) if je else None)
-            _fill(i.itemById('jawpos'), sorted(nm.jaw_seats(h['joint_origins'])), jaws.get('position'))
+            _fill(i.itemById('jawpos'), self.lib.jaw_positions(h), jaws.get('position'))
             i.itemById('count').isVisible = h['kind'] == nm.CHUCK
             _fill(i.itemById('count'), [str(c) for c in h.get('jaw_counts', [2])],
                   str(jaws.get('count')) if jaws.get('count') else None)

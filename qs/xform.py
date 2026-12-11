@@ -83,6 +83,26 @@ def is_turned(jaws):
     return bool(jaws.get('reversed')) or jaws.get('position') == 'R'
 
 
+def carriage_bolt(position, carriage_frames):
+    """The carrier's mounting point for a jaw position: FM_Bolt_<pos> when the carrier has it,
+    else FM_Bolt (A, R, and vises whose own seats give the position)."""
+    name = nm.carrier_bolt_name(position)
+    if carriage_frames is not None and nm.find(list(carriage_frames), name) is None:
+        return nm.BOLT
+    return name
+
+
+def vise_seat_position(position, holder_frames, carriage_frames):
+    """Which of the vise's seats a jaw position uses. Its own when the vise has them; a position
+    only the carrier has (FM_Bolt_B) uses the vise's A seats: the jaws are slid onto the stock
+    from the seat anyway, so the position only changes where the carrier sits under the jaw."""
+    if nm.find(list(holder_frames), nm.seat_name(position, 1)) is not None or carriage_frames is None:
+        return position
+    if nm.find(list(carriage_frames), nm.carrier_bolt_name(position)) is None:
+        return position
+    return nm.base_position(list(holder_frames))
+
+
 def _get(frames, name, what):
     key = nm.find(list(frames), name)
     if key is None:
@@ -155,16 +175,18 @@ def layout(stack, plate_frames, holder, holder_frames, jaw, jaw_frames, stock_w,
     # --- jaws
     jaws = stack['jaws']
     pos = jaws['position']
-    seat1 = mul(H, _get(holder_frames, nm.seat_name(pos, 1), holder['name']))
-    if nm.find(list(holder_frames), nm.seat_name(pos, 2)) is None and carriage_frames is not None:
+    c_bolt_name = carriage_bolt(pos, carriage_frames)
+    vpos = vise_seat_position(pos, holder_frames, carriage_frames)
+    seat1 = mul(H, _get(holder_frames, nm.seat_name(vpos, 1), holder['name']))
+    if nm.find(list(holder_frames), nm.seat_name(vpos, 2)) is None and carriage_frames is not None:
         # Jaw 2 rides on a separate carriage: carriage FM_Slide on the vise ways, and the seat is
-        # where the carriage's FM_Bolt ends up (facing the fixed jaw).
+        # where the carriage's mounting point for this position ends up (facing the fixed jaw).
         ways = mul(H, _get(holder_frames, nm.SLIDE, holder['name']))
         c_slide = _get(carriage_frames, nm.SLIDE, 'The carriage')
-        c_bolt = _get(carriage_frames, nm.BOLT, 'The carriage')
+        c_bolt = _get(carriage_frames, c_bolt_name, 'The carriage')
         seat2 = mul(mul(ways, inv(c_slide)), c_bolt)
     else:
-        seat2 = mul(H, _get(holder_frames, nm.seat_name(pos, 2), holder['name']))
+        seat2 = mul(H, _get(holder_frames, nm.seat_name(vpos, 2), holder['name']))
     center = apply(H, origin(_get(holder_frames, nm.CENTER, holder['name'])))
     bolt = _get(jaw_frames, nm.BOLT, jaw['name'])
     seat_mode = jaws.get('seat', nm.SEAT_STEP)
@@ -203,13 +225,15 @@ def layout(stack, plate_frames, holder, holder_frames, jaw, jaw_frames, stock_w,
         targets[role] = (nm.BOLT, bolt_world)
 
     # Moving carriages ride with their jaws: jaw 2 only on a fixed-jaw vise, both when centering.
+    # A carrier with more than one jaw position is placed by the mounting point of the stack's
+    # position, so it sits where it really is under the jaw (the jaw lands the same either way).
     if carriage_frames is not None:
-        cb = _get(carriage_frames, nm.BOLT, 'The carriage')
+        cb = _get(carriage_frames, c_bolt_name, 'The carriage')
         movers = ('jaw1', 'jaw2') if holder.get('centering', True) else ('jaw2',)
         for j in movers:
             role = 'carriage' + j[-1]
             occ[role] = mul(bolts[j], inv(cb))
-            targets[role] = (nm.BOLT, bolts[j])
+            targets[role] = (c_bolt_name, bolts[j])
 
     # --- stock on jaw 1's grip
     grip_w = mul(occ['jaw1'], grip)

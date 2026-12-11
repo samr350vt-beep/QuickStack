@@ -146,6 +146,7 @@ def plan(kind, picks, pattern='96', reversible=False):
       plate:   mount, wcs, receivers [points]
       vise:    stud, center, seat1, seat2
       jaw:     bolt, grip, grip_rev (optional)
+      carrier: bolt (position A), face_normal, bolt_b (optional, position B), slide (optional)
       fixture: mount, stud (optional)
     """
     up, x = _unit(picks['up']), picks.get('x') or picks.get('face_normal')
@@ -194,6 +195,9 @@ def plan(kind, picks, pattern='96', reversible=False):
         # X points out of the jaw face (toward the fixed jaw / the part), like a vise seat.
         xc = flat(picks['face_normal'], up)
         out[nm.BOLT] = (tuple(picks['bolt']), xc, up)
+        if picks.get('bolt_b') is not None:
+            # Second jaw position on the carrier: same facing, other screw holes.
+            out[nm.carrier_bolt_name('B')] = (tuple(picks['bolt_b']), xc, up)
         if picks.get('slide') is not None:
             # Bottom of the carriage, lined up under its own jaw screws (same centre line).
             out[nm.SLIDE] = (_on_line(picks['slide'], picks['bolt'], xc, up), xc, up)

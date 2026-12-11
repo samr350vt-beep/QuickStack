@@ -82,6 +82,7 @@
         <li><b>Riser</b>: bottom face (or each stud where it meets the face), then the top receiver's 4 holes at their top edges.</li>
         <li><b>Vise</b>: bottom face, top center, and <b>Jaw 1 mount</b> / <b>Jaw 2 mount</b>: where each jaw bolts on (a face, or both jaw screw holes; on a self-centering vise with no jaw mounts, the two ends of the lead screw). On a Kurt-style vise make jaw 1 the <b>fixed</b> jaw. Tick <i>Jaws can be reversed</i> if they can.</li>
         <li><b>Sliding carrier</b> (the part a Kurt's moving jaw rides on): its own file. Rig it: Up, the jaw screw holes (<b>Mounting point</b>), the jaw face, and its <b>Bottom face</b>. In the vise file (base only) tick <i>Jaw 2 rides on a separate sliding carrier file</i> and pick the <b>Slide surface</b> instead of Jaw 2 mount. Register the carrier, then pick it as the vise's <i>Sliding carrier</i>.</li>
+        <li><b>Carrier with two jaw positions</b> (e.g. a self-centering vise whose carriers take the jaw in two places): rig the carrier with the first set of jaw screw holes as <b>Mounting point</b> and the second set as <b>Mounting point, position B</b>. The vise needs only its A seats (tick <i>Jaws can be reversed</i> for R). Register the vise with this carrier as its <i>Sliding carrier</i>: stacks can then pick jaw position A or B, with <i>Reversed jaws</i> on either. The jaws land the same either way; the carrier is placed so the jaw sits on the holes of the chosen position.</li>
         <li><b>Jaw</b>: its <b>Mounting point</b> (the same spot you picked as the jaw mount on the vise) and its <b>Clamping edge</b>. For a dovetail jaw, pick the 45° face and the jaw top face.</li>
       </ul>
       <p>The <b>What to click</b> box in Rig explains every pick. When you click OK, Rig offers to open Register.</p>
@@ -94,7 +95,7 @@
       <ul>
         <li>Open the rigged file and click <b>Register</b>. The check at the bottom must show ✔.</li>
         <li><b>Jaw type</b>: the same text on a vise and the jaws that fit it, for example <code>Makro-Grip 77</code> (only letters and numbers count).</li>
-        <li><b>Clamping range</b> (vises): the vendor's numbers in mm per jaw position, for example <code>A 8.3-78, R 60.3-128</code>. A is jaws forward, R is reversed.</li>
+        <li><b>Clamping range</b> (vises): the vendor's numbers in mm per jaw position, for example <code>A 8.3-78, R 60.3-128</code>. A is jaws forward, R is reversed. With more than one position, add R to a position for its reversed range: <code>A 0-60, AR 50-110, B 40-100, BR 90-150</code>.</li>
         <li><b>How it grips</b> (jaws): <i>Flat / step</i>, or <i>5th Axis vise dovetail</i>. For dovetail jaws, also measure (Inspect &gt; Measure on the jaw) the <b>pocket floor below the jaw top</b> and how far the <b>lip tip</b> sits back from the sharp corner (the chamfer size): used when the jaws hold flat stock on the dovetail edge.</li>
         <li><b>Both jaws move (self-centering)</b> (vises): off for a Kurt-style vise, where the part sits against the fixed jaw 1.</li>
         <li><b>Jaw gap when cutting</b> (soft jaw blanks): how far apart the jaws sit when the pocket is cut.</li>

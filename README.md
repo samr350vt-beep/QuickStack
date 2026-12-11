@@ -31,9 +31,11 @@ reworked around machines, stacks and stock prep.
 | Hard jaw | `FM_Bolt` (matches the seat), `FM_Grip` (where the part sits), optional `FM_GripRev`, `FM_Grip2/3` |
 | Soft jaw | `FM_Bolt`, `FM_Grip`, cut opening entered at register |
 | Fixture | `FM_Mount` (bottom centre of the stock), stud if it goes on a plate |
+| Sliding carrier | `FM_Bolt` (jaw position A), optional `FM_Bolt_B` (a second place the jaw bolts on), optional `FM_Slide` (its bottom on the vise ways) |
 
 Vises can carry a **clamping range** per jaw position (e.g. `A 8.3-78, R 60.3-128` mm, A =
-forward, R = reversed). Reversed jaws are turned 180° on their bolt and grip on `FM_GripRev`
+forward, R = reversed; with a two-position carrier `A, AR, B, BR`, where a trailing R is that
+position reversed). Reversed jaws are turned 180° on their bolt and grip on `FM_GripRev`
 (the 5th Axis V5 jaw has a dovetail on both sides of its rib). Orient keeps the clamp width inside it, cutting a dovetail down to the
 vise max when the stock is wide, and blocks stock the stack can't hold.
 

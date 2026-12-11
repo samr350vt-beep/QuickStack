@@ -171,11 +171,15 @@ class Library(object):
                 and any(n == [1] for n in nm.jaw_seats(joint_origins).values()):
             errs.append('This vise has a slide surface but no jaw 2 mount: pick its Sliding carrier.')
         if kind in nm.JAWED and ranges_cm:
-            seats = nm.jaw_seats(joint_origins)
+            ce = self.item(carriage) if kind == nm.VISE and carriage else None
+            positions = nm.vise_positions(joint_origins, (ce or {}).get('joint_origins'))
+            allowed = nm.range_keys(positions)
             for pos in ranges_cm:
-                if pos not in seats:
-                    errs.append('Clamping range given for jaw position {}, but the file has no '
-                                'FM_JawSeat_{}1 / {}2.'.format(pos, pos, pos))
+                if pos not in allowed:
+                    errs.append('Clamping range given for jaw position {}, but this {} has no position {} '
+                                '(it has {}; add R for reversed jaws, e.g. AR).'.format(
+                                    pos, 'vise' if kind == nm.VISE else 'chuck', pos.rstrip('R') or pos,
+                                    ', '.join(positions) or 'none'))
         if errs:
             raise LibraryError('\n'.join(errs))
         entry = self.workholding.get(urn, {'urn': urn, 'added': _now()})
@@ -388,7 +392,7 @@ class Library(object):
         if _iface(je) != _iface(fixture):
             errs.append('{} ({}) does not fit {} ({}).'.format(
                 je['name'], je.get('jaw_interface'), fixture['name'], fixture.get('jaw_interface')))
-        if jaws.get('position') not in nm.jaw_seats(fkeys):
+        if jaws.get('position') not in self.jaw_positions(fixture):
             errs.append('{} has no jaw position "{}".'.format(fixture['name'], jaws.get('position')))
         if (jaws.get('reversed') or jaws.get('position') == 'R') and not nm.is_reversible(je['joint_origins']):
             errs.append('{} has no reversed grip (FM_GripRev). Re-run RigFixture on the jaw file, '
@@ -441,12 +445,19 @@ class Library(object):
         machines = sorted(m['name'] for m in self.machines.values() if urn in m.get('plates', []))
         return stacks, machines
 
+    def jaw_positions(self, holder):
+        """Jaw positions a stack can use on this vise / chuck: its seats, plus its sliding
+        carrier's positions (FM_Bolt_B, ...)."""
+        carrier = self.item(holder.get('carriage')) if holder.get('carriage') else None
+        return nm.vise_positions(holder.get('joint_origins', []), (carrier or {}).get('joint_origins'))
+
     def clamp_range(self, stack):
         """(min, max) cm the stack's jaws can clamp, or None if the vise has no range recorded."""
         holder = self.item(stack.get('fixture'))
         jaws = stack.get('jaws') or {}
-        key = 'R' if (jaws.get('reversed') or jaws.get('position') == 'R') else jaws.get('position')
-        r = (holder or {}).get('ranges_cm', {}).get(key)
+        ranges = (holder or {}).get('ranges_cm', {})
+        turned = bool(jaws.get('reversed')) or jaws.get('position') == 'R'
+        r = ranges.get(nm.range_key(jaws.get('position'), turned, ranges))
         return tuple(r) if r else None
 
     def broken_stacks(self):

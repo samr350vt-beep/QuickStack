@@ -36,6 +36,8 @@ PICKS = [
      (nm.VISE,), 1, 4),
     ('bolt', 'Mounting point', 'Where it bolts on: the same spot as the jaw mount on the vise, e.g. both screw holes',
      (nm.HARD_JAW, nm.CARRIAGE), 1, 4),
+    ('bolt_b', 'Mounting point, position B', 'Optional: the jaw\'s other mounting spot on the carrier, e.g. its other two screw holes',
+     (nm.CARRIAGE,), 0, 4),
     ('jawface', 'Jaw face', 'The face the jaw bolts to (it faces the fixed jaw / the part)',
      (nm.CARRIAGE,), 1, 1),
     ('slide', 'Bottom face (slides on vise)', 'The carrier\'s bottom face that sits on the vise\'s slide surface',
@@ -81,6 +83,12 @@ EXPLAIN = {
     'bolt': 'Where this bolts on: click both screw holes (averaged), or an edge or point in the '
             'middle of the mounting face. It must be the SAME spot you clicked as the jaw mount on '
             'the vise, seen from this side.',
+    (nm.CARRIAGE, 'bolt'): 'Jaw position A: where the jaw bolts on in its first position. Click both '
+                           'screw holes (averaged), or an edge or point in the middle of that mount. It '
+                           'must be the same spot as the Mounting point on the jaw file.',
+    'bolt_b': 'Optional, for a carrier with a second place the jaw bolts on: click that mount the same '
+              'way (both screw holes). Stacks can then pick jaw position B, and the carrier is placed '
+              'so the jaw sits on those holes. Leave empty for a carrier with one jaw position.',
     'jawface': 'Click the face the jaw bolts against (the face that points toward the fixed jaw and '
                'the part).',
     'slide': 'Click the carrier\'s bottom face, the one that sits on the vise\'s slide surface.',
@@ -238,7 +246,9 @@ class _Controller(object):
             nm.FIXTURE: 'A fixture holds the stock in one fixed spot (no moving jaws). If it sits on a '
                         'zero-point plate, also click its studs so it lands on the plate.',
             nm.CARRIAGE: 'The carrier\'s Mounting point must be the same spot as the jaw mount on the '
-                         'vise and the Mounting point on the jaw.',
+                         'vise and the Mounting point on the jaw. If the jaw can bolt on in two places, '
+                         'click the second one as position B: register the vise with this carrier and '
+                         'stacks can pick A or B (and Reversed on either).',
         }[kind]
         i.itemById('help').formattedText = '<br><br>'.join(
             [_html(x) for x in steps] + ['<b>Tip:</b> ' + _html(tip)])
@@ -304,6 +314,8 @@ class _Controller(object):
                     picks['seat2'] = _center(self._ents('seat2'))
             elif kind == nm.CARRIAGE:
                 picks['bolt'] = _center(self._ents('bolt'))
+                bolt_b = self._ents('bolt_b')
+                picks['bolt_b'] = _center(bolt_b) if bolt_b else None
                 picks['face_normal'] = _normal(adsk.fusion.BRepFace.cast(self._ents('jawface')[0]))
                 picks['slide'] = _location(self._ents('slide')[0])
             elif kind == nm.HARD_JAW:
@@ -322,10 +334,14 @@ class _Controller(object):
             return
 
         made, errors = [], []
-        if kind in (nm.PLATE, nm.RISER):
-            # Re-rigging: receivers that are no longer in the plan (e.g. FM_ZP_P1..P4) are removed.
-            stale = [jo for jo in root.jointOrigins
-                     if nm.plate_receivers([jo.name]) and jo.name not in plan]
+        if kind in (nm.PLATE, nm.RISER, nm.CARRIAGE):
+            # Re-rigging: receivers / carrier positions no longer in the plan (e.g. FM_ZP_P1..P4,
+            # or FM_Bolt_B when position B was left empty this time) are removed.
+            if kind == nm.CARRIAGE:
+                old_pos = lambda n: n != nm.BOLT and nm.carrier_positions([n]) != []
+            else:
+                old_pos = lambda n: bool(nm.plate_receivers([n]))
+            stale = [jo for jo in root.jointOrigins if old_pos(jo.name) and jo.name not in plan]
             for jo in stale:
                 for sk in list(root.sketches):
                     if sk.name == 'QS rig ' + jo.name:

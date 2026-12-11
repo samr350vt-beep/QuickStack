@@ -13,6 +13,8 @@ Kinds and their required joint origins:
   hard_jaw  FM_Bolt, FM_Grip, optional FM_GripRev, FM_Grip2/3, FM_GripRev2/3
   soft_jaw  FM_Bolt, FM_Grip
   fixture   FM_Mount (bottom center of the stock), studs FM_ZP_<pattern> if on a plate
+  carriage  FM_Bolt (jaw position A), optional FM_Bolt_<pos> for more jaw positions on the
+            carrier (e.g. FM_Bolt_B), optional FM_Slide (its bottom, on the vise ways)
 """
 
 import re
@@ -77,6 +79,7 @@ SEAT_LABELS = {SEAT_STEP: 'Jaw step', SEAT_STEP2: 'Jaw step 2', SEAT_STEP3: 'Jaw
 _RECEIVER_RE = re.compile(r'^FM_ZP_([A-Za-z0-9]+)_(\d+)$', re.IGNORECASE)
 _STUD_RE = re.compile(r'^FM_ZP_(\d+)$', re.IGNORECASE)
 _SEAT_RE = re.compile(r'^FM_JawSeat_([A-Za-z]+)_?(\d+)$', re.IGNORECASE)
+_CARRIER_BOLT_RE = re.compile(r'^FM_Bolt_([A-Za-z]+)$', re.IGNORECASE)
 
 
 def leaf(key):
@@ -145,6 +148,63 @@ def jaw_seats(keys):
 
 def seat_name(position, n):
     return 'FM_JawSeat_{}{}'.format(position, n)
+
+
+def carrier_bolt_name(position):
+    """A sliding carrier's mounting point for a jaw position: FM_Bolt for A (and R, which is A
+    with the jaws reversed), FM_Bolt_<pos> for the carrier's other positions."""
+    pos = (position or 'A').upper()
+    return BOLT if pos in ('A', 'R') else '{}_{}'.format(BOLT, pos)
+
+
+def carrier_positions(keys):
+    """Jaw positions a sliding carrier offers: ['A'] for FM_Bolt, plus 'B' for FM_Bolt_B, ..."""
+    out = {'A'} if has(keys, BOLT) else set()
+    for k in keys:
+        m = _CARRIER_BOLT_RE.match(leaf(k))
+        if m:
+            out.add(m.group(1).upper())
+    return sorted(out)
+
+
+def vise_positions(vise_keys, carrier_keys=None):
+    """Jaw positions a stack can pick on a vise: its own seat positions, plus the positions of
+    the sliding carrier it is registered with (those use the vise's A seats: see base_position)."""
+    out = set(jaw_seats(vise_keys))
+    if carrier_keys:
+        out |= set(carrier_positions(carrier_keys))
+    return sorted(out)
+
+
+def base_position(vise_keys):
+    """The vise seats a carrier-only position uses: A, or the first forward position it has."""
+    seats = jaw_seats(vise_keys)
+    if 'A' in seats:
+        return 'A'
+    fwd = sorted(p for p in seats if p != 'R')
+    return fwd[0] if fwd else 'A'
+
+
+def range_keys(positions):
+    """Clamping-range names allowed for these jaw positions: each position (jaws forward) and
+    <pos>R (jaws reversed on that position), e.g. A, AR, B, BR. R alone is position R."""
+    out = []
+    for p in positions:
+        out.append(p)
+        if p != 'R':
+            out.append(p + 'R')
+    return out
+
+
+def range_key(position, turned, ranges):
+    """Which of a vise's clamping ranges applies. Forward jaws: the position's own. Reversed jaws:
+    <pos>R when given, else R (the older single reversed range)."""
+    pos = (position or 'A').upper()
+    if not turned or pos == 'R':
+        return pos
+    if pos + 'R' in (ranges or {}):
+        return pos + 'R'
+    return 'R'
 
 
 def grip_name(reversed_=False, seat=SEAT_STEP):
@@ -249,7 +309,8 @@ _RANGE_RE = re.compile(r'([A-Za-z]+)\s*:?\s*([\d.]+)\s*(?:-|–|to)\s*([\d.]+)')
 
 
 def parse_ranges(text):
-    """'A 8.3-78, R 60.3-128' (mm) -> {'A': (0.83, 7.8), 'R': (6.03, 12.8)} in cm."""
+    """'A 8.3-78, R 60.3-128' (mm) -> {'A': (0.83, 7.8), 'R': (6.03, 12.8)} in cm. A position
+    followed by R is that position with the jaws reversed: 'A 0-60, AR 50-110, B 40-100, BR 90-150'."""
     out = {}
     for pos, lo, hi in _RANGE_RE.findall(text or ''):
         lo, hi = float(lo) / 10.0, float(hi) / 10.0

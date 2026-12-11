@@ -877,8 +877,8 @@ class OrientController(object):
             elif st and st.get('jaws'):
                 om.check_flat_clamp(self._grip_width(plan, None), clamp)
         except ValueError as ex:
-            pos = (st.get('jaws') or {}).get('position') if st else None
-            where = ' (jaws reversed)' if pos == 'R' else ''
+            sj = (st.get('jaws') or {}) if st else {}
+            where = ' (jaws reversed)' if sj.get('reversed') or sj.get('position') == 'R' else ''
             self.fit_error = '{}{} {}'.format(ex, where, self._fits_hint(plan.size[1], ratio))
             if strict:
                 raise ValueError(self.fit_error)

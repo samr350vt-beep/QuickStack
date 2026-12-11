@@ -191,6 +191,7 @@ def _build(cmd):
                    'corner is sharp; the chamfer size if it is broken.')
     car = inputs.addDropDownCommandInput('carriage', 'Sliding carrier', adsk.core.DropDownStyles.TextListDropDownStyle)
     carriages = {c['name']: c['urn'] for c in lib.of_kind(nm.CARRIAGE)}
+    carriage_keys = {c['name']: c.get('joint_origins', []) for c in lib.of_kind(nm.CARRIAGE)}
     cur_car = next((n for n, u in carriages.items() if existing and existing.get('carriage') == u), '(none)')
     for lab in ['(none)'] + sorted(carriages):
         car.listItems.add(lab, lab == cur_car)
@@ -200,7 +201,9 @@ def _build(cmd):
     rng = inputs.addStringValueInput('ranges', 'Clamping range (mm)',
                                      nm.format_ranges((existing or {}).get('ranges_cm')))
     rng.tooltip = ('Per jaw position, as the vendor lists it, e.g. "A 8.3-78, R 60.3-128" '
-                   '(A = jaws forward, R = jaws reversed). For dovetail jaws this is the dovetail width.')
+                   '(A = jaws forward, R = jaws reversed). With more than one position (e.g. a carrier '
+                   'with two jaw positions), add R to a position for its reversed range: '
+                   '"A 0-60, AR 50-110, B 40-100, BR 90-150". For dovetail jaws this is the dovetail width.')
     inputs.addStringValueInput('counts', 'Jaw counts (chuck)',
                                ', '.join(str(c) for c in existing.get('jaw_counts', [])) if existing else '3')
     inputs.addValueInput('opening', 'Jaw gap when cutting (soft jaw)', 'mm',
@@ -212,6 +215,7 @@ def _build(cmd):
 
     cmd.setDialogInitialSize(420, 520)
     state = {'fm_keys': fm_keys, 'design': design, 'doc': doc, 'carriages': state_carriages,
+             'carriage_keys': carriage_keys,
              'existing': existing is not None}
 
     on_change = _Changed(state)
@@ -272,11 +276,14 @@ def _problems(inputs, state):
     if kind in nm.JAWED:
         try:
             ranges = nm.parse_ranges(inputs.itemById('ranges').value)
-            seats = nm.jaw_seats(state['fm_keys'])
-            missing = [p for p in ranges if p not in seats]
+            car = inputs.itemById('carriage').selectedItem
+            car_keys = state.get('carriage_keys', {}).get(car.name) if kind == nm.VISE and car else None
+            positions = nm.vise_positions(state['fm_keys'], car_keys)
+            missing = [p for p in ranges if p not in nm.range_keys(positions)]
             if missing:
-                errs.append('Clamping range for jaw position {} but no FM_JawSeat_{}1/2 in the file. '
-                            'Re-run RigFixture to add the reversed seats.'.format(missing[0], missing[0]))
+                errs.append('Clamping range for jaw position {}, but the jaw positions here are {} '
+                            '(add R for reversed jaws, e.g. AR). A carrier\'s extra positions count once '
+                            'it is picked as the Sliding carrier.'.format(missing[0], ', '.join(positions) or 'none'))
             elif not ranges:
                 warns.append('No clamping range: jobs won\'t check that the stock fits this vise.')
         except ValueError as ex:

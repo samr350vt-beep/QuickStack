@@ -46,10 +46,33 @@ def _files(fold):
     out = []
     for df in fold.dataFiles.asArray():              # asked for once: every ask goes to Autodesk
         name = (df.name or '').strip()
-        if name.lower().endswith('.json'):
-            name = name[:-5]
-        if name == FILE_BASE and (df.fileExtension or '').lower() == 'json':
+        # fileExtension can't be trusted: Fusion 2707 answers 'htm' for "QuickStack library.json", and going by it
+        # the folder looked empty, so every command uploaded this computer's library over the shared one.
+        if name.lower() == FILE_BASE.lower() + '.json' or \
+                (name == FILE_BASE and (df.fileExtension or '').lower() == 'json'):
             out.append(df)
+    return out
+
+
+def _last_shared(fold):
+    """The hub file this computer last matched, when it's still in that folder. The folder's list has missed it
+    before, and taking the folder for empty means uploading over what everyone shares."""
+    fid = (_read(META, {}) or {}).get('id')
+    try:
+        df = _app().data.findFileById(fid) if fid else None
+        return df if df is not None and df.parentFolder.id == fold.id else None
+    except Exception:
+        return None
+
+
+def _shared(fold):
+    """_files, and the one remembered when the list doesn't have any."""
+    out = _files(fold)
+    if not out:
+        df = _last_shared(fold)
+        if df is not None:
+            trail.step('hub library: not in the folder\'s list, found by its id')
+            out = [df]
     return out
 
 
@@ -161,7 +184,7 @@ def _show_report(cfg, err):
             lines.append('✖ This computer can\'t open that folder (offline, or this account has no '
                          'access to that project).')
         else:
-            files = _files(fold)
+            files = _shared(fold)
             if files:
                 df = _newest(files)
                 lines.append('Found "{}" (version {}).'.format(df.name, df.versionNumber))
@@ -185,7 +208,7 @@ def _refresh(cfg):
     fold = folder(cfg)
     if fold is None:
         return
-    newest = _newest(_files(fold))
+    newest = _newest(_shared(fold))
     if newest is None:
         if os.path.exists(CACHE):
             trail.step('hub library: Fusion folder has no library yet; uploading this computer\'s')
@@ -259,7 +282,7 @@ def _upload(cfg, path):
     fold = folder(cfg)
     if fold is None:
         raise RuntimeError('The library folder in Fusion was not found.')
-    old = _files(fold)
+    old = _shared(fold)
     # Someone else saved to the hub since we downloaded: merge their changes in first.
     newest = _newest(old)
     if newest is not None and _stamp(newest) != (_read(META, {}) or {}):

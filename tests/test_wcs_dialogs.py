@@ -109,8 +109,8 @@ class WcsDialogs(FusionStandIn):
         lib.load()
         return {m['name']: m['wcs'] for m in lib.machines.values()}
 
-    LATER = ['Table Top Center', 'Zero Point Top Center', 'Model Top Center']
-    OP1 = LATER + ['Model Bottom Center', 'Stock Top Center', 'Stock Bottom Center']
+    LATER = ['Table Top Center', 'Zero Point Top Center', 'Model Top Center', 'Model Bottom Center']
+    OP1 = LATER + ['Stock Top Center', 'Stock Bottom Center']
 
     def test_each_machine_has_its_own_defaults(self):
         self.config()
@@ -137,17 +137,14 @@ class WcsDialogs(FusionStandIn):
             self.assertEqual(self.on_disk()['DVF']['op1'], k)
             self.assertEqual(self.names(self.machine_dialog('DVF'), 'wcs_op1'), (self.OP1, L.WCS_LABELS[k]))
 
-    def test_an_older_op2_choice_stays_until_changed(self):
+    def test_op2_on_the_parts_bottom(self):
         self.config()
         self.machine(None)
-        lib = Library(self.lib_path)
-        lib.load()
-        lib.save_machine('DVF', machine_id=lib.machine_list()[0]['id'], wcs={'op2': L.WCS_MODEL_BOTTOM})
-        lib.save()
         c = self.machine_dialog('DVF')
-        self.assertEqual(self.names(c, 'wcs_op2'), (self.LATER + ['Model Bottom Center'], 'Model Bottom Center'))
+        c.inputs.itemById('wcs_op2').pick('Model Bottom Center')
         c.execute()
         self.assertEqual(self.on_disk()['DVF']['op2'], L.WCS_MODEL_BOTTOM)
+        self.assertEqual(self.names(self.machine_dialog('DVF'), 'wcs_op2'), (self.LATER, 'Model Bottom Center'))
 
     def test_settings_has_none_but_keeps_what_was_saved(self):
         self.config(defaults={'op1_wcs': L.WCS_PALLET, 'op2_wcs': L.WCS_MODEL_BOTTOM})
@@ -186,6 +183,7 @@ class WcsDialogs(FusionStandIn):
         c._extra_stack, c._machine = stacks.get, lambda: now[0]
         c.refresh = lambda: None
         c._follow_wcs()
+        self.assertEqual(self.names(c, 'op2_wcs'), (self.LATER, 'Model Top Center'))     # what Orient Part offers
         # OP 2 is on B, OP 3 has no stack (the OP 1 machine), OP 4's is saved with the job.
         self.assertEqual([c._op_wcs(k) for k in ('op2', 'op3', 'op4')], [L.WCS_MODEL_TOP, L.WCS_PALLET, L.WCS_PALLET])
         dd = c.inputs.itemById('op2_wcs')

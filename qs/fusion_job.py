@@ -18,7 +18,7 @@ from . import dovetail as dt
 from . import names as nm
 from . import jaw_choice as jc
 from . import moves
-from .library import (Library, stack_signature, with_shift, saved_shift, only_shifted, op2_wcs, wcs_choices, OP2_WCS_OLD,
+from .library import (Library, stack_signature, with_shift, saved_shift, only_shifted, op2_wcs, WCS_CHOICES,
                       WCS_LABELS, OP2_OFFSETS, op2_offset, WORK_OFFSETS, op1_offset, offset_label)
 from . import defaults as qd
 from . import ops as qo
@@ -876,7 +876,7 @@ class OrientController(object):
             shift_inputs(k, qo.name(n))
             wd = i.addDropDownCommandInput(k + '_wcs', 'WCS', dd)
             saved_wcs = qd.op_start(n, 'wcs', self.last_rec, self.built, self.qs_cfg)
-            for wk in wcs_choices(saved_wcs, OP2_WCS_OLD):
+            for wk in WCS_CHOICES:
                 wd.listItems.add(WCS_LABELS[wk], wk == saved_wcs)
             wd.tooltip = ('Where the {0} setup puts X0 Y0 Z0.\n'
                           'Zero Point Top Center: the top center of the zero-point plate the {0} stack sits on (its '
@@ -885,6 +885,8 @@ class OrientController(object):
                           'FM_PlateMount). Both need a {0} stack; without one Model Top Center is used.\n'
                           'Model Top Center: the center of the part\'s side that faces the spindle in {0} '
                           '(after the usual flip, OP 1\'s bottom).\n'
+                          'Model Bottom Center: the center of the part\'s side that sits down in {0} '
+                          '(after the usual flip, OP 1\'s top).\n'
                           'It starts at the default set on the machine its stack is on (Machine).\n'
                           'Set when the {0} setup is made, and again whenever you change it here (until then a '
                           'WCS you set by hand in the setup is kept).'.format(qo.name(n)))
@@ -1412,7 +1414,7 @@ class OrientController(object):
             if self._op_wcs(key) != want:
                 items = self.inputs.itemById(key + '_wcs').listItems
                 items.clear()
-                for k in wcs_choices(want, OP2_WCS_OLD):
+                for k in WCS_CHOICES:
                     items.add(WCS_LABELS[k], k == want)
 
     def _library_stack(self, key):

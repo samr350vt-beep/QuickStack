@@ -228,6 +228,7 @@
               <li><i>Table Top Center</i>: the point where the bottom plate of that op's stack sits on the machine. With no stack, Model Top Center is used.</li>
               <li><i>Zero Point Top Center</i>: the top center of the zero-point plate that stack sits on (its <code>FM_WCS</code>). With no stack, Model Top Center is used.</li>
               <li><i>Model Top Center</i>: the center of the part's side that faces the spindle in that op. After the usual flip that's OP 1's bottom.</li>
+              <li><i>Model Bottom Center</i>: the center of the part's side that sits down in that op. After the usual flip that's OP 1's top.</li>
             </ul>
           </li>
           <li><b>Offset</b>: the op's work offset. OP 1 starts at <a href="#machine-wcs">the machine's</a> OP 1 offset (G54 unless you changed it), and its WCS comes from the machine too. The others start above OP 1's: OP 2 at G55, OP 3 at G56, and so on. When an op's stack is on another machine than OP 1's, it counts up from that machine's OP 1 offset instead: with OP 1 on a rotary at G55 and the table machine set to G57, OP 2 on the table starts at G58.</li>
@@ -687,14 +688,14 @@
           <li><b>Table Top Center</b>: the point where the stack's bottom plate sits on the machine (its <code>FM_PlateMount</code>). A vise bolted straight to the table uses its <code>FM_Bottom</code>. With no stack, Model Top Center is used.</li>
           <li><b>Zero Point Top Center</b>: the top center of the zero-point plate (its <code>FM_WCS</code>), or of the adapter plate when the stack has no zero-point plate. Use it when your work offset is set on top of the plate. With no stack, Model Top Center is used.</li>
           <li><b>Model Top Center</b>: the model box point, center of the part's side that faces the spindle in that op.</li>
-          <li><b>Model Bottom Center</b> (OP 1 only): the center of the part's side that sits down.</li>
+          <li><b>Model Bottom Center</b>: the center of the part's side that sits down in that op.</li>
           <li><b>Stock Top Center</b> and <b>Stock Bottom Center</b> (OP 1 only): the center of the top or bottom of the stock.</li>
         </ul>
         <p><b>OP 1 offset</b> is the work offset new jobs on this machine start OP 1 with (G54 unless you change it). You can pick another for one job in Orient Part. OP 2 and later start on the next ones up: with OP 1 on G55, OP 2 starts on G56.</p>
         <p><b>Soft jaw cutting WCS</b> is where the OP2 Softjaws setup puts its zero: <b>Top center of the jaws</b> (pick its offset yourself), or <b>Same zero and offset as OP 1</b> for an offset that stays on the plate. The second one needs OP 1 WCS on the zero point or table: a zero on OP 1's part or stock is gone once the soft jaw vise is on.</p>
         <p>It's saved with the machine in the library, so every computer that shares the library gets it. Orient Part's Result shows OP 1's before you click Build. OP 2 and later start at the default of the machine their stack is on, and can be changed in <a href="#orient-op2">Orient Part</a> for one job.</p>
         <p>X, Y and Z point the way the stack's plate does, so the stack sits the right way round on the machine. OP 2's stack is turned over, so its X is reversed. With no stack, OP 1 uses the job's own axes, and OP 2 those flipped left over right.</p>
-        <p>It's set when a setup is first made. A setup that already exists keeps the WCS it has, but one on the table or plate follows the stack when you change it. An OP 2 that still says Model Bottom Center keeps it until you pick another.</p>
+        <p>It's set when a setup is first made. A setup that already exists keeps the WCS it has, but one on the table or plate follows the stack when you change it.</p>
       </div>
     </details>
     <details class="sub" id="machine-attach" data-find="simulation table part attach point">

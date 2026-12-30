@@ -236,6 +236,7 @@ class OldStackStays(StandIn):
         with mock.patch.object(job, '_top_occ', return_value=None), \
                 mock.patch.object(self.fs, '_group', return_value=mock.MagicMock()), \
                 mock.patch('qs.fusion_setup.has_setups', return_value=True):
+            c.built = False
             c.execute()
 
     def test_orient_changes_nothing_when_a_fixture_is_missing(self):
@@ -259,13 +260,14 @@ class OldStackStays(StandIn):
             self.orient(same_stack=True)
         self.assertEqual(calls, ['placed_pieces', 'unjoint_stock'])
 
-    def later_op(self, saved=None):
+    def later_op(self, saved=None, turn=0):
         job = importlib.import_module('qs.fusion_job')
         c = object.__new__(job.OrientController)
         c.lib, c.retired, c._last_o, c.last_rec, c.built = library(), [], None, {}, False
         c._last_extents = ((0, 0, 0), (5, 5, 5))
         c._later = lambda: [(2, 'op2')]
-        c._op_pose, c._op_turn, c._op_x_dir = lambda k: job.qo.POSE_TOP, lambda k: 0, lambda k: None
+        c._op_pose, c._op_turn, c._op_x_dir = lambda k: job.qo.POSE_TOP, lambda k: turn, lambda k: None
+        c._op_value, c._op_shift = (lambda k, suffix: 0.0), (lambda k: None)
         c._extra_stack = lambda k: VISE_STACK if k == 'op2' else None
         design = mock.MagicMock()
         design.attributes.itemByName.side_effect = \
@@ -276,6 +278,14 @@ class OldStackStays(StandIn):
         with mock.patch.object(self.fs, '_group', side_effect=group), mock.patch.object(job, '_save'), \
                 mock.patch('qs.fusion_setup.has_setups', return_value=True):
             return c._place_extra_stacks(design, types.SimpleNamespace(size=(6, 6, 6), part_offset=(0, 0, 0)), None)
+
+    def test_later_op_is_placed_turned(self):
+        for turn, x in ((0, [-1, 0, 0]), (1, [0, 1, 0]), (2, [1, 0, 0]), (3, [0, -1, 0])):
+            self.fusion(True)
+            self.stacks(None, place_stack=None)
+            self.later_op(turn=turn)
+            held = self.saved['held_frames']['op2']
+            self.assertEqual([round(held[r][0]) for r in range(3)], x, turn)
 
     def test_later_op_keeps_the_old_stack_when_a_fixture_is_missing(self):
         self.fusion(True)

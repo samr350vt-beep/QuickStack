@@ -8,6 +8,7 @@ import traceback
 import adsk.core
 import adsk.fusion
 
+from . import dovetail as dt
 from . import names as nm
 from . import reach as RE
 from . import rig as R
@@ -161,20 +162,53 @@ def joint_origin_keys(design):
     return keys
 
 
+def _pinned(occ):
+    """Is this component grounded? isGroundToParent goes first: Fusion refuses to answer isGrounded for a
+    component inside another one, and that error could come back on the next call."""
+    if occ.isGroundToParent:
+        return True
+    try:
+        return bool(occ.isGrounded)
+    except Exception:
+        from .fusion_setup import clear_api_error
+        clear_api_error()
+        return False
+
+
 def loose_occurrences(design):
-    """Top-level occurrences that will not move with the design (not grounded, no joint)."""
+    """Components that will not move with the design, at any level: not grounded, not jointed, and not
+    in a rigid group with one that is. Fusion leaves a loose component where it was, even one inside
+    a component that moves."""
     root = design.rootComponent
-    jointed = set()
-    for j in list(root.joints) + list(root.asBuiltJoints):
-        for side in ('occurrenceOne', 'occurrenceTwo'):
-            try:
-                occ = getattr(j, side)   # raises when that side is the root/ground
-            except Exception:
-                occ = None
-            if occ:
-                jointed.add(occ.name)
-    return [o.name for o in root.occurrences
-            if not o.isGrounded and not o.isGroundToParent and o.name not in jointed]
+    comps, seen, todo = [], set(), [root]
+    while todo:
+        comp = todo.pop(0)
+        if comp.id in seen:
+            continue
+        seen.add(comp.id)
+        comps.append(comp)
+        todo.extend(o.component for o in comp.occurrences)
+    held = set()
+    for comp in comps:
+        for j in list(comp.joints) + list(comp.asBuiltJoints):
+            for side in ('occurrenceOne', 'occurrenceTwo'):
+                try:
+                    occ = getattr(j, side)   # raises when that side is the component itself
+                except Exception:
+                    occ = None
+                while occ:
+                    held.add(occ.name)
+                    # A joint can hold a part inside a component. It holds that component too, as long
+                    # as the part is grounded in it.
+                    pinned = _pinned(occ)
+                    occ = getattr(occ, 'assemblyContext', None) if pinned else None
+        held.update(o.name for o in comp.occurrences if _pinned(o))
+    for comp in comps:
+        for g in comp.rigidGroups:
+            names = [o.name for o in g.occurrences]
+            if held.intersection(names):
+                held.update(names)
+    return [o.name for comp in comps for o in comp.occurrences if o.name not in held]
 
 
 def configuration_table(design):
@@ -308,6 +342,21 @@ def _build(cmd):
     ins.tooltip = ('How far the lip\'s tip (what actually touches the stock) is back from the sharp '
                    'corner where the jaw top meets the 45° face, measured across the jaw. 0 if the '
                    'corner is sharp; the chamfer size if it is broken.')
+    low = inputs.addValueInput('low_inset', 'Below the step: jaw face sticks in', units,
+                               adsk.core.ValueInput.createByReal((existing or {}).get('low_inset_cm', 0.0)))
+    low.tooltip = ('How far the jaw\'s flat face below the step sticks in past the edge of the step, on each jaw. '
+                   'Only used by stacks that hold the part down there (Stock sits on: Top of jaw base), so the '
+                   'jaws close on the part\'s real width. 0 if the face is straight up and down.')
+    dv = inputs.addBoolValueInput('dovetail', 'Holds the stock by a dovetail', True, '',
+                                  bool((existing or {}).get('dovetail')))
+    dv.tooltip = ('A post with a small 60° dovetail and a pin, such as a DTS-8. Jobs that use it in OP 1 get a '
+                  'Prep setup that cuts the matching dovetail and pin slot into the raw block.\n'
+                  'FM_Mount must be in the middle of its flat top, X along the dovetail, with the clamp on the -Y '
+                  'side.')
+    for key, label, start, tip in dt.FIELDS:
+        v = inputs.addValueInput('dv_' + key, label, units, adsk.core.ValueInput.createByReal(
+            ((existing or {}).get('dovetail') or {}).get(key, start)))
+        v.tooltip = tip
     car = inputs.addDropDownCommandInput('carriage', 'Sliding carrier', adsk.core.DropDownStyles.TextListDropDownStyle)
     carriages = {c['name']: c['urn'] for c in lib.of_kind(nm.CARRIAGE)}
     carriage_keys = {c['name']: c.get('joint_origins', []) for c in lib.of_kind(nm.CARRIAGE)}
@@ -322,7 +371,7 @@ def _build(cmd):
     rng.tooltip = ('Per jaw position, as the vendor lists it, e.g. "A 8.3-78, R 60.3-128" '
                    '(A = jaws forward, R = jaws reversed). With more than one position (e.g. a carrier '
                    'with two jaw positions), add R to a position for its reversed range: '
-                   '"A 0-60, AR 50-110, B 40-100, BR 90-150". For dovetail jaws this is the dovetail width.')
+                   '"A 0-60, AR 50-110, B 40-100, BR 90-150". On a chuck, add the jaw step: "A 0-110, A1 30-120". For dovetail jaws this is the dovetail width.')
     rj = inputs.addDropDownCommandInput('range_jaw', 'Range above is for', adsk.core.DropDownStyles.TextListDropDownStyle)
     rj.tooltip = 'The jaw the clamping range you typed is for, usually the vendor\'s hard jaw.'
     rj.tooltipDescription = ('Other jaws grip closer to or further from their bolts, so on the same vise they '
@@ -361,6 +410,13 @@ def _grip(inputs):
         g['edge_inset_cm'] = max(0.0, inputs.itemById('edge_inset').value)
         return g
     return None
+
+
+def _dovetail(inputs):
+    """The dovetail sizes typed in for a dovetail fixture, or None."""
+    if _kind(inputs) != nm.FIXTURE or not inputs.itemById('dovetail').value:
+        return None
+    return {key: inputs.itemById('dv_' + key).value for key, _, _, _ in dt.FIELDS}
 
 
 def _fill_range_jaws(inputs, state):
@@ -436,11 +492,13 @@ def _problems(inputs, state):
     warns = []
     child = nm.child_only(state['fm_keys'])
     if child and not errs:
-        top_errs = nm.validate(kind, [k for k in state['fm_keys'] if ':' not in k])
+        top = [k for k in state['fm_keys'] if ':' not in k]
+        top_errs = nm.validate(kind, top) or (nm.hidden_base(state['fm_keys']) and not nm.bottom_point(top))
         note = ('{} {} inside a child component. QuickStack places fixtures by the joint origins at the '
                 'top level of the file.'.format(', '.join(child), 'is' if len(child) == 1 else 'are'))
         if top_errs:          # needed for placement, but placement can't see them: fail now, not in Orient
-            errs.append(note + ' Run Rig on this file (it adds them at the top level) or move them up.')
+            errs.append(note + (' Add them at the top level.' if kind == nm.CHUCK else     # Rig has no chuck type
+                                ' Run Rig on this file (it adds them at the top level) or move them up.'))
         else:
             warns.append(note + ' They will be ignored.')
     doc, design = state['doc'], state['design']
@@ -459,6 +517,16 @@ def _problems(inputs, state):
                                           doc.dataFile.id if doc.dataFile else None)
         if w:
             warns.append(w)
+    dv = _dovetail(inputs)
+    if dv is not None:
+        try:
+            dt.clean(dv)
+        except ValueError as ex:
+            errs.append(str(ex))
+        from . import fusion_fixcache
+        low = dt.stud_problem(fusion_fixcache.origin_frames(design.rootComponent))
+        if low:
+            errs.append(low)
     if kind == nm.VISE:
         warns.extend(R.carrier_warnings(_rigged_jaws_on(design),
                                       inputs.itemById('carriage').selectedItem.name != '(none)',
@@ -474,7 +542,7 @@ def _problems(inputs, state):
             car = inputs.itemById('carriage').selectedItem
             car_keys = state.get('carriage_keys', {}).get(car.name) if kind == nm.VISE and car else None
             positions = nm.vise_positions(state['fm_keys'], car_keys)
-            missing = [p for p in ranges if p not in nm.range_keys(positions)]
+            missing = [p for p in ranges if p not in nm.range_keys(positions, kind == nm.CHUCK)]
             if missing:
                 errs.append('Clamping range for jaw position {}, but the jaw positions here are {} '
                             '(add R for reversed jaws, e.g. AR). A carrier\'s extra positions count once '
@@ -502,7 +570,8 @@ def _problems(inputs, state):
                      'uses the machine\'s Jaws grip number.')
     loose = loose_occurrences(design)
     if loose:
-        errs.append('Not grounded (would stay behind when the fixture moves): ' + ', '.join(loose))
+        errs.append('Not grounded (would stay behind when the fixture moves): ' + ', '.join(loose) +
+                    '. Right-click each one in the browser and choose Ground to Parent, then save.')
     return errs, warns
 
 
@@ -514,13 +583,17 @@ def _refresh(inputs, state):
     dove = kind == nm.HARD_JAW and inputs.itemById('grip').selectedItem.name == nm.GRIP_LABELS[nm.GRIP_DOVETAIL]
     inputs.itemById('edge_floor').isVisible = dove
     inputs.itemById('edge_inset').isVisible = dove
+    inputs.itemById('low_inset').isVisible = kind == nm.HARD_JAW and not dove
+    inputs.itemById('dovetail').isVisible = kind == nm.FIXTURE
+    for key, _, _, _ in dt.FIELDS:
+        inputs.itemById('dv_' + key).isVisible = _dovetail(inputs) is not None
     inputs.itemById('ranges').isVisible = kind in nm.JAWED
     inputs.itemById('range_jaw').isVisible = kind in nm.JAWED
     if kind in nm.JAWED:
         _fill_range_jaws(inputs, state)
-    _show_ranges(inputs, state, kind in nm.JAWED)
+    _show_ranges(inputs, state, kind == nm.VISE)     # a chuck's range is only for the jaw picked
     inputs.itemById('centering').isVisible = kind == nm.VISE
-    inputs.itemById('carriage').isVisible = kind == nm.VISE
+    inputs.itemById('carriage').isVisible = kind in nm.JAWED
     found = state['fm_keys']
     text = '\n'.join(found) if found else 'No FM_ joint origins found.'
     inputs.itemById('found').text = text
@@ -583,10 +656,13 @@ class _Execute(adsk.core.CommandEventHandler):
                 grip=_grip(inputs) if kind == nm.HARD_JAW else None,
                 ranges_cm=nm.parse_ranges(inputs.itemById('ranges').value) if kind in nm.JAWED else None,
                 centering=inputs.itemById('centering').value,
+                dovetail=_dovetail(inputs),
+                low_inset_cm=max(0.0, inputs.itemById('low_inset').value) if inputs.itemById('low_inset').isVisible
+                else 0.0,
                 range_jaw=_range_jaw(inputs, self.state) if kind in nm.JAWED else None,
                 reach=self.state['reach'] if kind in nm.JAWS else None,
                 carriage=self.state['carriages'].get(inputs.itemById('carriage').selectedItem.name)
-                if kind == nm.VISE else None)
+                if kind in nm.JAWED else None)
             lib.save()
             broken = lib.broken_stacks()
             msg = '{} "{}" as {}.\n\nLibrary: {}'.format(

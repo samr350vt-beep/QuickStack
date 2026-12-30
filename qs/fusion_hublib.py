@@ -44,8 +44,7 @@ def _files(fold):
     """The library's own file(s): exactly "QuickStack library". Copies or backups with other
     names ("QuickStack library backup") are never read or deleted."""
     out = []
-    for k in range(fold.dataFiles.count):
-        df = fold.dataFiles.item(k)
+    for df in fold.dataFiles.asArray():              # asked for once: every ask goes to Autodesk
         name = (df.name or '').strip()
         if name.lower().endswith('.json'):
             name = name[:-5]

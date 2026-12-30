@@ -109,7 +109,7 @@ class WcsDialogs(FusionStandIn):
         lib.load()
         return {m['name']: m['wcs'] for m in lib.machines.values()}
 
-    TWO = ['Table Top Center', 'Model Top Center']
+    TWO = ['Table Top Center', 'Zero Point Top Center', 'Model Top Center']
 
     def test_each_machine_has_its_own_defaults(self):
         self.config()

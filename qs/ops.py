@@ -139,7 +139,7 @@ def held_pose(lo, hi, which=POSE_DEFAULT, turn=0):
     point = center of the side that sits down; z = from the jaws up into the part (toward the
     spindle in that op); y = across the jaws; x = y cross z; width = the part's size across the
     jaws. OP 1 top down, no turn, is the classic flip: X and Z reversed, Y unchanged. turn:
-    quarter turns about z (True = 1)."""
+    degrees about z, as saved in a job (True = 90)."""
     which = pose(which)
     if which == POSE_FACE:
         raise ValueError('held_pose is for the box sides; a picked face uses face_axes and held_point.')

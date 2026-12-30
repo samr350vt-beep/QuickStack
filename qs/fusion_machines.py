@@ -9,7 +9,9 @@ import adsk.fusion
 
 from . import names as nm
 from . import defaults as qd
-from .library import Library, LibraryError, OP1_WCS_OLD, OP2_WCS_OLD, WCS_LABELS, wcs_choices
+from .library import (Library, LibraryError, OP1_WCS_OLD, OP2_WCS_OLD, WCS_LABELS, wcs_choices, WORK_OFFSETS, OP1_OFFSET,
+                      SOFTJAW_ZEROS, SOFTJAW_ZERO_JAWS, SOFTJAW_ZERO_OP1, PLATE_WCS_CHOICES,
+                      machine_op1_offset, machine_softjaw_zero, offset_label)
 from .orient import StockRule
 from .fusion_register import library_path, load_config, open_library
 
@@ -210,15 +212,28 @@ class MachineController(object):
                                             'machine. You can change it there for one job.\n')):
             _label_above(i, 'wcs_' + key, label)
             dd = _wide(i.addDropDownCommandInput('wcs_' + key, '', adsk.core.DropDownStyles.TextListDropDownStyle))
-            dd.tooltip = tip + ('Table Top Center: where the stack\'s bottom plate sits on the machine.\n'
+            dd.tooltip = tip + ('Table Top Center: where the stack\'s bottom plate sits on the machine (its FM_PlateMount).\n'
+                                'Zero Point Top Center: the top center of the zero-point plate (its FM_WCS).\n'
                                 'Model Top Center: the model box point, center of the part\'s side that faces '
                                 'the spindle.\n'
                                 'Setups that already exist are not changed.')
+        _label_above(i, 'op1_offset', 'OP 1 offset (work offset new jobs start with)')
+        dd = _wide(i.addDropDownCommandInput('op1_offset', '', adsk.core.DropDownStyles.TextListDropDownStyle))
+        _fill(dd, [lab for _, lab in WORK_OFFSETS])
+        dd.tooltip = ('The work offset OP 1 starts with in a new job on this machine. You can change it for one '
+                      'job in Orient Part. OP 2 and later start on the next ones up.')
+        _label_above(i, 'softjaw_zero', 'Soft jaw cutting WCS (OP2 Softjaws setup)')
+        dd = _wide(i.addDropDownCommandInput('softjaw_zero', '', adsk.core.DropDownStyles.TextListDropDownStyle))
+        _fill(dd, [lab for _, lab in SOFTJAW_ZEROS])
+        dd.tooltip = ('Where the setup that cuts the soft jaws puts X0 Y0 Z0.\n'
+                      'Top center of the jaws: set it on the jaws each time; pick its offset yourself.\n'
+                      'Same zero and offset as OP 1: for a zero that stays on the plate. Needs OP 1 WCS set to '
+                      'Zero Point Top Center or Table Top Center.')
         _label_above(i, 'notes', 'Notes')
         _wide(i.addStringValueInput('notes', '', ''))
         _label_above(i, 'delete', 'Delete this machine')
         i.addBoolValueInput('delete', '', True, '', False)
-        self.cmd.setDialogInitialSize(400, 640)
+        self.cmd.setDialogInitialSize(400, 740)
         self._load()
 
     def _current(self):
@@ -247,6 +262,9 @@ class MachineController(object):
         cfg = load_config()
         for key, now, old in (('op1', qd.op1_wcs(m, cfg), OP1_WCS_OLD), ('op2', qd.later_wcs(m, cfg), OP2_WCS_OLD)):
             _fill(i.itemById('wcs_' + key), [WCS_LABELS[k] for k in wcs_choices(now, old)], WCS_LABELS[now])
+        _fill(i.itemById('op1_offset'), [lab for _, lab in WORK_OFFSETS], offset_label(machine_op1_offset(m)))
+        _fill(i.itemById('softjaw_zero'), [lab for _, lab in SOFTJAW_ZEROS],
+              dict(SOFTJAW_ZEROS)[machine_softjaw_zero(m)])
         i.itemById('notes').value = m.get('notes', '') if m else ''
         i.itemById('delete').value = False
         i.itemById('delete').isVisible = m is not None
@@ -276,12 +294,20 @@ class MachineController(object):
         rule = StockRule(i.itemById('xy').value, i.itemById('top').value,
                          i.itemById('bottom').value, i.itemById('round').value, i.itemById('clamp').value)
         by_label = {lab: k for k, lab in WCS_LABELS.items()}
+        wcs = {k: by_label.get(_sel(i, 'wcs_' + k)) for k in ('op1', 'op2')}
+        wcs['op1_offset'] = next((n for n, lab in WORK_OFFSETS if lab == _sel(i, 'op1_offset')), OP1_OFFSET)
+        wcs['softjaw'] = next((k for k, lab in SOFTJAW_ZEROS if lab == _sel(i, 'softjaw_zero')), SOFTJAW_ZERO_JAWS)
         saved = self.lib.save_machine(i.itemById('name').value, plates, rule,
                                       self._fusion_machine_url(), i.itemById('notes').value,
                                       machine_id=m['id'] if m else None,
-                                      wcs={k: by_label.get(_sel(i, 'wcs_' + k)) for k in ('op1', 'op2')})
+                                      wcs=wcs)
         self.lib.save()
-        _ui().messageBox('Saved machine "{}" with {} plate(s).'.format(saved['name'], len(plates)),
+        note = ''
+        zero = qd.op1_wcs(saved, load_config())
+        if wcs['softjaw'] == SOFTJAW_ZERO_OP1 and zero not in PLATE_WCS_CHOICES:
+            note = ('\n\n⚠ Soft jaw cutting can only use OP 1\'s zero when it\'s on the plate. OP 1 WCS is {}, so '
+                    'the top center of the jaws will be used.'.format(WCS_LABELS[zero]))
+        _ui().messageBox('Saved machine "{}" with {} plate(s).{}'.format(saved['name'], len(plates), note),
                          'QuickStack')
 
 
@@ -447,8 +473,8 @@ class StackController(object):
                 cur = 'A' if 'A' in positions else positions[0]
             _fill(i.itemById('jawpos'), positions, cur)
             i.itemById('count').isVisible = h['kind'] == nm.CHUCK
-            _fill(i.itemById('count'), [str(c) for c in h.get('jaw_counts', [2])],
-                  str(jaws.get('count')) if jaws.get('count') else None)
+            counts = h.get('jaw_counts') or [2]
+            _fill(i.itemById('count'), [str(c) for c in counts], str(nm.start_jaw_count(counts, jaws.get('count'))))
         self._jaws_changed(jaws)
         self._plate_changed()
 
@@ -458,14 +484,28 @@ class StackController(object):
         je = self.jaws.get(_sel(i, 'jaws')) if h and h['kind'] in nm.JAWED else None
         if je is None:
             return
-        seats = list(nm.jaw_seat_options(je['joint_origins']))
-        if h['kind'] == nm.VISE and nm.has(h['joint_origins'], nm.BASE_TOP):
-            seats.append(nm.SEAT_BASE_TOP)
-        cur = (jaws or {}).get('seat', nm.SEAT_STEP)
-        _fill(i.itemById('seat'), [nm.SEAT_LABELS[x] for x in seats], nm.SEAT_LABELS.get(cur))
         rev = i.itemById('reversed')
         rev.isVisible = nm.is_reversible(je['joint_origins'])
         rev.value = bool((jaws or {}).get('reversed') or (jaws or {}).get('position') == 'R') and rev.isVisible
+        self._fill_seats(h, je, (jaws or {}).get('seat', nm.SEAT_STEP))
+
+    def _fill_seats(self, h, je, cur):
+        """Stock sits on. A chuck's jaws can have other steps when they are reversed."""
+        turned = h['kind'] == nm.CHUCK and self.inputs.itemById('reversed').value
+        seats, labels = list(nm.jaw_seat_options(je['joint_origins'], turned)), nm.seat_labels(h['kind'])
+        if h['kind'] == nm.VISE and nm.has(h['joint_origins'], nm.BASE_TOP):
+            seats.append(nm.SEAT_BASE_TOP)
+        _fill(self.inputs.itemById('seat'), [labels[x] for x in seats], labels.get(cur))
+
+    def _seat(self, h):
+        label = _sel(self.inputs, 'seat')
+        return next((k for k, v in nm.seat_labels(h['kind']).items() if v == label), nm.SEAT_STEP)
+
+    def _reversed_changed(self):
+        h = self.holders.get(_sel(self.inputs, 'holder'))
+        je = self.jaws.get(_sel(self.inputs, 'jaws')) if h and h['kind'] == nm.CHUCK else None
+        if je is not None:
+            self._fill_seats(h, je, self._seat(h))
 
     def _adapter_changed(self, adapter=None):
         """Mounting spots on the chosen adapter plate (the group is hidden with no adapters)."""
@@ -577,6 +617,8 @@ class StackController(object):
             self._holder_changed()
         elif inp.id == 'jaws':
             self._jaws_changed()
+        elif inp.id == 'reversed':
+            self._reversed_changed()
         elif inp.id == 'plate':
             self._plate_changed()
         elif inp.id == 'adapter':
@@ -623,11 +665,9 @@ class StackController(object):
                            'rotation': nm.ROTATIONS[ROT_LABELS.index(_sel(i, 'rotation2'))]}
         if h and h['kind'] in nm.JAWED:
             je = self.jaws.get(_sel(i, 'jaws'))
-            seat_label = _sel(i, 'seat')
-            seat = next((k for k, v in nm.SEAT_LABELS.items() if v == seat_label), nm.SEAT_STEP)
             s['jaws'] = {'urn': je['urn'] if je else None, 'position': _sel(i, 'jawpos'),
                          'reversed': bool(i.itemById('reversed').value and i.itemById('reversed').isVisible),
-                         'seat': seat}
+                         'seat': self._seat(h)}
             if h['kind'] == nm.CHUCK:
                 s['jaws']['count'] = int(_sel(i, 'count'))
         else:

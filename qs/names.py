@@ -82,10 +82,39 @@ def grip_of(jaw_entry):
     g = (jaw_entry or {}).get('grip') or {}
     return g if g.get('type') == GRIP_DOVETAIL else {'type': GRIP_FLAT}
 
+
+GRIP_FIXTURE = 'fixture_dovetail'      # a fixture the stock bolts to by its own dovetail (dovetail.py)
+
+
+def fixture_grip(fixture_entry):
+    """The grip dict of a dovetail fixture, or None for anything else. depth_cm: how far the stock
+    reaches below the fixture's top."""
+    d = (fixture_entry or {}).get('dovetail')
+    if not d or fixture_entry.get('kind') != FIXTURE:
+        return None
+    return {'type': GRIP_FIXTURE, 'depth_cm': d['height_cm'], 'facing_cm': d.get('facing_cm', 0.0), 'sizes': d}
+
 # Where the part sits.
 SEAT_STEP, SEAT_STEP2, SEAT_STEP3, SEAT_BASE_TOP = 'step', 'step2', 'step3', 'base_top'
 SEAT_LABELS = {SEAT_STEP: 'Jaw step', SEAT_STEP2: 'Jaw step 2', SEAT_STEP3: 'Jaw step 3',
                SEAT_BASE_TOP: 'Top of jaw base'}
+CHUCK_SEAT_LABELS = {SEAT_STEP: 'Chuck face', SEAT_STEP2: 'Jaw step 1', SEAT_STEP3: 'Jaw step 2'}
+
+
+def seat_labels(kind):
+    """{seat: label} for a vise's or a chuck's jaws. A chuck's lowest grip is at its face."""
+    return CHUCK_SEAT_LABELS if kind == CHUCK else SEAT_LABELS
+
+
+def low_inset(jaws, jaw_entry):
+    """How far each jaw's face below the step sticks in past the step edge (FM_Grip), when this stack
+    holds the part down there (Top of jaw base). 0 otherwise."""
+    jaws = jaws or {}
+    turned = bool(jaws.get('reversed')) or jaws.get('position') == 'R'
+    if jaws.get('seat') != SEAT_BASE_TOP or turned:
+        return 0.0
+    return (jaw_entry or {}).get('low_inset_cm') or 0.0
+
 
 _RECEIVER_RE = re.compile(r'^FM_ZP_([A-Za-z0-9]+)_(\d+)$', re.IGNORECASE)
 _STUD_RE = re.compile(r'^FM_ZP_(\d+)$', re.IGNORECASE)
@@ -108,6 +137,12 @@ def child_only(keys):
     top = {leaf(k).lower() for k in keys if ':' not in k}
     return sorted({k for k in keys if ':' in k and leaf(k).upper().startswith('FM_')
                    and leaf(k).lower() not in top})
+
+
+def hidden_base(keys):
+    """The points a vise, chuck, fixture or riser sits down by (FM_ZP_<pattern>, FM_Bottom) that are only
+    inside a child component. Placement can't see them, so the piece can't be put on a plate."""
+    return [k for k in child_only(keys) if _STUD_RE.match(leaf(k)) or leaf(k).lower() == BOTTOM.lower()]
 
 
 def find(keys, name):
@@ -186,6 +221,22 @@ def stack_base(pieces):
     return None
 
 
+def plate_top(pieces):
+    """The top center of a placed stack's plate (its FM_WCS): (role, joint origin key) or None. The
+    zero-point plate's when the stack has one, else the adapter plate's. pieces: as stack_base."""
+    for role in ('plate', 'adapter'):
+        if role in pieces:
+            key = find(pieces[role], PLATE_WCS)
+            if key:
+                return role, key
+    return None
+
+
+def is_plate_top(name):
+    """True for a plate's top center joint origin (FM_WCS)."""
+    return leaf(name).lower() == PLATE_WCS.lower()
+
+
 def square_axis(v, tol=1e-3):
     """(index 0/1/2, sign +1/-1) when unit vector v lies along a world axis, else (None, None)."""
     for i, c in enumerate(v):
@@ -201,15 +252,14 @@ def is_base_point(name):
 
 
 def jaw_seats(keys):
-    """{position: [seat numbers]} from FM_JawSeat_<pos><n>, e.g. {'A': [1, 2], 'B': [1, 2]}."""
+    """{position: [seat numbers]} from FM_JawSeat_<pos><n>, e.g. {'A': [1, 2], 'B': [1, 2]}.
+    A seat that is both at the top level and inside a component counts once."""
     out = {}
     for k in keys:
         m = _SEAT_RE.match(leaf(k))
         if m:
-            out.setdefault(m.group(1).upper(), []).append(int(m.group(2)))
-    for v in out.values():
-        v.sort()
-    return out
+            out.setdefault(m.group(1).upper(), set()).add(int(m.group(2)))
+    return {pos: sorted(nums) for pos, nums in out.items()}
 
 
 def seat_name(position, n):
@@ -251,15 +301,19 @@ def base_position(vise_keys):
     return fwd[0] if fwd else 'A'
 
 
-def range_keys(positions):
+RANGE_STEPS = {SEAT_STEP: '', SEAT_STEP2: '1', SEAT_STEP3: '2'}    # as Stock sits on counts a chuck's steps
+
+
+def range_keys(positions, steps=False):
     """Clamping-range names allowed for these jaw positions: each position (jaws forward) and
-    <pos>R (jaws reversed on that position), e.g. A, AR, B, BR. R alone is position R."""
+    <pos>R (jaws reversed on that position), e.g. A, AR, B, BR. R alone is position R.
+    steps (a chuck): also with the jaw step the stock sits on, e.g. A1, AR1, A2."""
     out = []
     for p in positions:
         out.append(p)
         if p != 'R':
             out.append(p + 'R')
-    return out
+    return [k + n for k in out for n in RANGE_STEPS.values()] if steps else out
 
 
 def range_key(position, turned, ranges):
@@ -273,6 +327,17 @@ def range_key(position, turned, ranges):
     return 'R'
 
 
+def chuck_range(position, turned, seat, ranges):
+    """The range typed for a chuck's jaws where the stock sits: A for the chuck face, A1 for jaw
+    step 1, AR1 for reversed jaws on step 1. None when there isn't one for that."""
+    ranges, step = ranges or {}, RANGE_STEPS.get(seat or SEAT_STEP)
+    if step is None:
+        return None
+    if not step:
+        return ranges.get(range_key(position, turned, ranges))
+    return ranges.get((position or 'A').upper() + ('R' if turned and position != 'R' else '') + step)
+
+
 def grip_name(reversed_=False, seat=SEAT_STEP):
     base = GRIP_REV if reversed_ else GRIP
     suffix = {SEAT_STEP: '', SEAT_STEP2: '2', SEAT_STEP3: '3'}.get(seat)
@@ -281,17 +346,41 @@ def grip_name(reversed_=False, seat=SEAT_STEP):
     return base + suffix
 
 
-def jaw_seat_options(jaw_keys):
-    """Which grip steps a jaw offers: [SEAT_STEP, SEAT_STEP2, ...]."""
+def jaw_seat_options(jaw_keys, turned=False):
+    """Which grip steps a jaw offers: [SEAT_STEP, SEAT_STEP2, ...]. turned: with the jaw reversed."""
     out = [SEAT_STEP]
     for seat in (SEAT_STEP2, SEAT_STEP3):
-        if has(jaw_keys, grip_name(False, seat)):
+        if has(jaw_keys, grip_name(turned, seat)):
             out.append(seat)
     return out
 
 
 def is_reversible(jaw_keys):
     return has(jaw_keys, GRIP_REV)
+
+
+def jaw_roles(holder, stack):
+    """['jaw1', 'jaw2', ...]: the jaws a stack places. Two on a vise, the stack's count on a chuck."""
+    kind = (holder or {}).get('kind')
+    if kind not in JAWED:
+        return []
+    n = int((stack.get('jaws') or {}).get('count') or 2) if kind == CHUCK else 2
+    return ['jaw{}'.format(k + 1) for k in range(n)]
+
+
+def carriage_roles(holder, stack):
+    """['carriage1', ...]: the separate sliding carriers a stack places, when its vise / chuck has one
+    registered. One under every jaw that moves: only jaw 2 on a fixed-jaw vise."""
+    if not (holder or {}).get('carriage'):
+        return []
+    roles = ['carriage' + r[3:] for r in jaw_roles(holder, stack)]
+    return roles[1:] if holder.get('kind') == VISE and not holder.get('centering', True) else roles
+
+
+def start_jaw_count(counts, saved=None):
+    """The number of jaws Stack starts on: the saved stack's, else the most the chuck can run."""
+    counts = counts or [2]
+    return saved if saved in counts else max(counts)
 
 
 def jaw_angles(count):
@@ -378,12 +467,13 @@ def validate(kind, keys):
     return errs
 
 
-_RANGE_RE = re.compile(r'([A-Za-z]+)\s*:?\s*([\d.]+)\s*(?:-|–|to)\s*([\d.]+)')
+_RANGE_RE = re.compile(r'([A-Za-z]+(?:[12](?=[\s:]))?)\s*:?\s*([\d.]+)\s*(?:-|–|to)\s*([\d.]+)')
 
 
 def parse_ranges(text):
     """'A 8.3-78, R 60.3-128' (mm) -> {'A': (0.83, 7.8), 'R': (6.03, 12.8)} in cm. A position
-    followed by R is that position with the jaws reversed: 'A 0-60, AR 50-110, B 40-100, BR 90-150'."""
+    followed by R is that position with the jaws reversed: 'A 0-60, AR 50-110, B 40-100, BR 90-150'.
+    A number after it is a chuck's jaw step: 'A 0-110, A1 30-120'."""
     out = {}
     for pos, lo, hi in _RANGE_RE.findall(text or ''):
         lo, hi = float(lo) / 10.0, float(hi) / 10.0
@@ -421,6 +511,16 @@ def range_text(rng):
 _RESERVED = {'CON', 'PRN', 'AUX', 'NUL'} | {'COM%d' % k for k in range(1, 10)} | {'LPT%d' % k for k in range(1, 10)}
 
 
+def job_file_name(part_name, ending=''):
+    """A new job's name: the part's file name plus the ending from Settings ('Machining'). Not added
+    twice when the part's name already ends with it."""
+    name = ' '.join((part_name or '').split()) or 'QuickStack Job'
+    ending = ' '.join((ending or '').split()) if isinstance(ending, str) else ''
+    if not ending or (' ' + name).lower().endswith(' ' + ending.lower()):
+        return name
+    return '{} {}'.format(name, ending)
+
+
 def safe_file_name(name, fallback='QuickStack Job', limit=80):
     """A name Windows and macOS both accept as a file name (no extension): no \\ / : * ? " < > |,
     no control characters, no trailing dots or spaces, not a reserved device name, not too long."""
@@ -430,3 +530,11 @@ def safe_file_name(name, fallback='QuickStack Job', limit=80):
     if not s or s.upper().split('.')[0] in _RESERVED:
         s = fallback if not s else '_' + s
     return s
+
+
+def without_ending(name, ending):
+    """A job's name without what Settings adds to job names: the part's own name, for the program comment."""
+    ending = ' '.join((ending or '').split())
+    if ending and name.lower().endswith(' ' + ending.lower()):
+        return name[:-len(ending)].rstrip()
+    return name

@@ -18,7 +18,7 @@ class MachineWcs(unittest.TestCase):
         self.lib = Library(self.path)
 
     def test_the_two_choices(self):
-        self.assertEqual([L.WCS_LABELS[k] for k in L.WCS_CHOICES], ['Table Top Center', 'Model Top Center'])
+        self.assertEqual([L.WCS_LABELS[k] for k in L.WCS_CHOICES], ['Table Top Center', 'Zero Point Top Center', 'Model Top Center'])
         self.assertEqual(L.wcs_choices(L.WCS_PALLET, L.OP1_WCS_OLD), L.WCS_CHOICES)
         # One already chosen in an older version stays in the list until another is picked.
         self.assertIn(L.WCS_STOCK_TOP, L.wcs_choices(L.WCS_STOCK_TOP, L.OP1_WCS_OLD))
@@ -32,6 +32,38 @@ class MachineWcs(unittest.TestCase):
         self.assertIsNone(L.machine_wcs(old))
         self.assertIsNone(L.machine_wcs(dict(old, wcs={'op1': 'part', 'op2': 'pallet'})))    # saved by 0.40
         self.assertEqual(L.machine_wcs(dict(old, wcs={'op1': 'pallet', 'op2': 'part'})), L.WCS_PALLET)
+
+    def test_low_seat_range_and_shifted_grip(self):
+        jaw = {'urn': 'j', 'kind': nm.HARD_JAW, 'low_inset_cm': 0.3, 'name': 'Serrated', 'reach_cm':
+               {'grips': {'FM_Grip': 2.0}, 'front': 2.3, 'back': 2.0, 'heights': {'FM_Grip': 0.3}}}
+        for ref in (None, 'j'):                          # entered as is, or for this very jaw
+            self.lib.workholding = {'v': {'urn': 'v', 'kind': nm.VISE, 'name': 'V', 'ranges_cm': {'A': [0.8, 7.8]},
+                                          'range_jaw': ref}, 'j': jaw}
+            st = {'fixture': 'v', 'jaws': {'urn': 'j', 'position': 'A', 'seat': 'step'}}
+            self.assertEqual(self.lib.clamp_range(st), (0.8, 7.8))
+            st['jaws']['seat'] = 'base_top'
+            lo, hi = self.lib.clamp_range(st)
+            self.assertAlmostEqual(lo, 0.2)
+            self.assertAlmostEqual(hi, 7.2)
+        st['jaws']['seat'] = 'step'
+        self.assertAlmostEqual(self.lib.clamp_stock(L.with_shift(st, (0, 0, 0.1)))[0], 0.2)     # held 1 mm up
+        self.assertEqual(self.lib.clamp_stock(st)[0], 0.3)
+
+    def test_program_comment_leaves_the_job_ending_out(self):
+        self.assertEqual(nm.without_ending('Bracket Machining', 'Machining'), 'Bracket')
+        self.assertEqual(nm.without_ending('Machining', 'Machining'), 'Machining')
+        self.assertEqual(nm.without_ending('Bracket', ''), 'Bracket')
+
+    def test_plate_zero_offset_and_soft_jaws_stay_on_the_machine(self):
+        self.assertEqual([L.WCS_LABELS[k] for k in L.WCS_CHOICES],
+                         ['Table Top Center', 'Zero Point Top Center', 'Model Top Center'])
+        own = {'op1': 'plate_top', 'op2': 'plate_top', 'op1_offset': 4, 'softjaw': 'op1'}
+        self.assertEqual(L.clean_wcs(own), own)
+        self.assertEqual(L.op2_wcs('plate_top'), 'plate_top')              # a job's own choice
+        # Machines from before 0.49 had no OP 2 choice: what Settings had then still counts.
+        cfg = {'defaults': {'op1_wcs': 'plate_top', 'op2_wcs': 'plate_top'}}
+        self.assertEqual((D.op1_wcs({'wcs': {'op1': None, 'op1_offset': 2}}, cfg), D.later_wcs({}, cfg)),
+                         ('plate_top', 'plate_top'))
 
     def test_saved_and_reloaded(self):
         self.lib.save_machine('MAM 42V', wcs={'op1': L.WCS_STOCK_BOTTOM})
@@ -80,8 +112,105 @@ class BoxPoint(FusionStandIn):
         for flip, choices in ((False, L.WCS_CHOICES + L.OP1_WCS_OLD), (True, L.WCS_CHOICES + L.OP2_WCS_OLD)):
             for k in choices:
                 fs._place_wcs(mock.MagicMock(), k, None, flip, [], None)
-        self.assertEqual(got, [('model', 'top'), ('model', 'top'), ('stock', 'top'), ('stock', 'bottom'),
-                               ('model', 'top'), ('model', 'top'), ('model', 'bottom')])
+        self.assertEqual(got, [('model', 'top')] * 3 + [('stock', 'top'), ('stock', 'bottom')] +
+                         [('model', 'top')] * 3 + [('model', 'bottom')])
+
+
+class Op1OffsetAndSoftjawZero(unittest.TestCase):
+    """VF-2SS: G55 fixed on top of the plate for OP 1 and cutting the soft jaws, OP 2 on G56."""
+    VF2 = {'id': 'vf2', 'wcs': {'op1': 'plate_top', 'op1_offset': 2, 'softjaw': 'op1'}}
+
+    def test_machines_without_them_are_as_before(self):
+        for m in (None, {}, {'id': 'x', 'wcs': {'op1': 'pallet'}}):
+            self.assertEqual(L.machine_op1_offset(m), 1)
+            self.assertIsNone(L.softjaw_zero({'machine': 'x'}, m))
+        self.assertEqual(L.clean_wcs({'op1': 'pallet', 'op1_offset': 1, 'softjaw': 'jaws'}),
+                         {'op1': 'pallet', 'op2': None})
+
+    def test_bad_values_fall_back(self):
+        for bad in (0, 7, 'G55', None):
+            self.assertEqual(L.op1_offset(bad), 1)
+
+    def test_saved_reloaded_and_renamed(self):
+        path = os.path.join(tempfile.mkdtemp(), 'lib.json')
+        lib = Library(path)
+        lib.save_machine('VF2', wcs=self.VF2['wcs'])
+        lib.save()
+        again = Library(path)
+        again.load()
+        again.rename_machine('vf2', 'VF2SS')
+        self.assertEqual(again.machines['vf2']['wcs'], dict(self.VF2['wcs'], op2=None))
+
+    def test_softjaw_uses_op1s_plate_zero(self):
+        self.assertEqual(L.softjaw_zero({'machine': 'vf2'}, self.VF2), (L.WCS_PLATE_TOP, 2))
+        # The job's own OP 1 offset, and one set by hand in the setup, win on the same machine.
+        self.assertEqual(L.softjaw_zero({'machine': 'vf2', 'op1_offset': 3}, self.VF2), (L.WCS_PLATE_TOP, 3))
+        self.assertEqual(L.softjaw_zero({'machine': 'vf2', 'op1_offset': 3}, self.VF2, 1), (L.WCS_PLATE_TOP, 1))
+        # OP 1 on another machine: this machine's offset.
+        self.assertEqual(L.softjaw_zero({'machine': 'other', 'op1_offset': 3}, self.VF2, 4), (L.WCS_PLATE_TOP, 2))
+
+    def test_softjaw_cant_share_a_zero_on_the_stock(self):
+        for op1 in (L.WCS_STOCK_TOP, L.WCS_STOCK_BOTTOM):
+            m = {'id': 'vf2', 'wcs': {'op1': op1, 'op1_offset': 2, 'softjaw': 'op1'}}
+            self.assertIsNone(L.softjaw_zero({'machine': 'vf2'}, m))
+
+    def test_softjaw_follows_op1s_zero_from_settings(self):
+        m = {'id': 'vf2', 'wcs': {'op1': None, 'op1_offset': 2, 'softjaw': 'op1'}}
+        self.assertEqual(L.softjaw_zero({}, m, None, L.WCS_PLATE_TOP), (L.WCS_PLATE_TOP, 2))
+        self.assertIsNone(L.softjaw_zero({}, m))                      # Settings starts on Model Top Center
+
+    def test_orient_starts_op1_on_the_machines(self):
+        self.assertEqual(D.op1_offset_start({}, False, self.VF2), 2)
+        self.assertEqual(D.op1_offset_start({}, False, None), 1)
+        self.assertEqual(D.op1_offset_start({'machine': 'vf2'}, True, self.VF2), 1)     # older job: was G54
+        self.assertEqual(D.op1_offset_start({'op1_offset': 4}, True, self.VF2), 4)
+
+    def test_later_ops_start_above_op1(self):
+        start = lambda op1, rec={}, built=False, cfg={}: [
+            D.later_offset_start(n, rec, built, cfg, op1) for n in range(2, 7)]
+        self.assertEqual(start(1), [2, 3, 4, 5, 6])                   # as before
+        self.assertEqual(start(2), [3, 4, 5, 6, 6])                   # OP 1 G55: OP 2 G56 ...
+        self.assertEqual(start(2, cfg={'defaults': {'op2_offset': 5}})[0], 5)
+        self.assertEqual(start(2, rec={'op2_offset': 2})[0], 2)       # the job's own choice stays
+        self.assertEqual(start(2, built=True), [2, 3, 4, 5, 6])
+
+    def test_op2_on_another_machine_uses_that_machines_offset(self):
+        trt = {'id': 'trt', 'wcs': {'op1_offset': 2}}
+        table = {'id': 'table', 'wcs': {'op1': 'plate_top', 'op1_offset': 4, 'softjaw': 'op1'}}
+        op2 = lambda m: D.later_offset_start(2, {}, False, {}, D.later_base(2, trt, m))
+        self.assertEqual(op2(table), 5)                               # G58
+        self.assertEqual(op2(trt), 3)                                 # G56
+        self.assertEqual(op2(None), 3)                                # no stack yet: counts from OP 1
+        # Its soft jaws are cut on the table too: the table's OP 1 zero, not the rotary's.
+        self.assertEqual(L.softjaw_zero({'machine': 'trt', 'op1_offset': 2}, table, 2), (L.WCS_PLATE_TOP, 4))
+
+    def test_op_not_built_yet(self):
+        self.assertTrue(D.op_not_built(2, {'op1_offset': 2, 'op_count': 1}))
+        self.assertFalse(D.op_not_built(2, {'op1_offset': 2, 'op_count': 2}))
+        for old in ({'op_count': 1}, {'op1_offset': 2}, {}, None):
+            self.assertFalse(D.op_not_built(2, old))
+
+    def test_new_from_job_carries_it(self):
+        from qs import newfrom as N
+        self.assertIn('op1_offset', N.CARRY)
+
+
+class PlateTop(unittest.TestCase):
+    ADAPTER, PLATE = ['FM_PlateMount', 'FM_WCS', 'FM_AP_Center'], ['FM_PlateMount', 'FM_WCS', 'FM_ZP_Center_96']
+
+    def test_zero_point_plate_wins(self):
+        self.assertEqual(nm.plate_top({'adapter': self.ADAPTER, 'plate': self.PLATE}), ('plate', 'FM_WCS'))
+        self.assertEqual(nm.plate_top({'adapter': self.ADAPTER, 'holder': ['FM_ZP_96']}), ('adapter', 'FM_WCS'))
+
+    def test_none_without_a_plate(self):
+        self.assertIsNone(nm.plate_top({'holder': ['FM_Bottom', 'FM_WCS']}))
+        self.assertIsNone(nm.plate_top({'plate': ['FM_PlateMount']}))
+
+    def test_is_plate_top(self):
+        for n in ('FM_WCS', 'fm_wcs', 'Plate:FM_WCS'):
+            self.assertTrue(nm.is_plate_top(n), n)
+        for n in ('FM_PlateMount', 'FM_ZP_96', 'Joint Origin1'):
+            self.assertFalse(nm.is_plate_top(n), n)
 
 
 class JobOp2Wcs(unittest.TestCase):

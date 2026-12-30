@@ -263,3 +263,21 @@ def display_scale(size, box):
     if not size or not size[0] or not size[1]:
         return 0.5
     return min(1.0, float(box[0]) / size[0], float(box[1]) / size[1])
+
+
+def framed(lo, hi, right, up):
+    """Width and height a view needs to show the box lo..hi, looking square to right and up (unit vectors)."""
+    half = [(b - a) / 2.0 for a, b in zip(lo, hi)]
+    return tuple(2.0 * sum(abs(d * h) for d, h in zip(axis, half)) for axis in (right, up))
+
+
+def side_to_see(away, up, axes, corner):
+    """(direction from the job to the eye, up) for looking at a setup. axes: its X, Y, Z in the job. The view
+    stays as it is when it already looks from above that setup; an op held upside down in the job (OP 2, Prep)
+    is seen from its own front right corner instead, or you would look at the machine from underneath."""
+    dot = lambda a, b: sum(p * q for p, q in zip(a, b))
+    x, y, z = axes
+    if dot(away, z) > 0.1 and dot(up, z) > 0.1:
+        return tuple(away), tuple(up)
+    n = dot(corner, corner) ** 0.5
+    return tuple(sum(c * a[k] for c, a in zip(corner, axes)) / n for k in range(3)), tuple(z)

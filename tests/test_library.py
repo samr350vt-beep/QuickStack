@@ -108,10 +108,57 @@ class LibraryTests(unittest.TestCase):
                        jaws={'urn': 'urn:cjaw', 'position': 'A', 'seat': nm.SEAT_STEP, 'count': 4})
         self.assertIn('3-jaw runs 3 or 6 jaws, not 4.', self.lib.check_stack(s))
         s['jaws']['count'] = 6
-        errs = self.lib.check_stack(s)                  # valid, but chucks can't be built yet
-        self.assertEqual(len(errs), 1)
-        self.assertIn('Chuck stacks can', errs[0])
         self.assertEqual(plan.jaw_count(s, self.lib), 6)
+        self.assertEqual(self.lib.check_stack(s), [])
+        self.assertEqual(nm.jaw_roles(self.lib.item('urn:chuck'), s), ['jaw{}'.format(k) for k in range(1, 7)])
+        files, gone = self.lib.stack_files(s)
+        self.assertIn('urn:cjaw', [u for u, _ in files])
+        self.assertEqual(gone, [])
+        s['jaws']['seat'] = nm.SEAT_STEP2
+        self.assertIn('Jaw step 1', ' '.join(self.lib.check_stack(s)))
+
+    def test_stud_inside_a_component_is_refused(self):
+        s = vise_stack(fixture='urn:chuck', jaws={'urn': 'urn:cjaw', 'position': 'A', 'seat': nm.SEAT_STEP, 'count': 3})
+        keys = ['Base (1):1:FM_ZP_96', 'FM_Center', 'FM_JawSeat_A1']
+        self.lib.register('urn:chuck', '3-jaw', nm.CHUCK, keys, jaw_interface='Chuck 160', jaw_counts=[3])
+        self.assertEqual(nm.hidden_base(keys), keys[:1])
+        self.assertIn('inside a component', ' '.join(self.lib.check_stack(s)))
+        self.lib.register('urn:chuck', '3-jaw', nm.CHUCK, keys + ['FM_ZP_96'], jaw_interface='Chuck 160', jaw_counts=[3])
+        self.assertEqual(self.lib.check_stack(s), [])
+
+    def test_seat_also_inside_a_component_counts_once(self):
+        keys = ['FM_Center', 'FM_JawSeat_A1', 'FM_ZP_96', 'Scroll:1:FM_JawSeat_A1']
+        self.assertEqual(nm.jaw_seats(keys), {'A': [1]})
+        self.assertEqual(nm.validate(nm.CHUCK, keys), [])
+        self.assertEqual(nm.suggest_kind(keys), nm.CHUCK)
+        self.assertTrue(nm.validate(nm.CHUCK, keys + ['FM_JawSeat_A2']))
+
+    def test_chuck_reversed_steps_and_soft_jaws(self):
+        keys = ['FM_Bolt', 'FM_Grip', 'FM_GripRev', 'FM_GripRev2', 'FM_GripRev3']
+        self.lib.register('urn:cjaw', 'Chuck jaw', nm.HARD_JAW, keys, jaw_interface='Chuck 160')
+        jaws = {'urn': 'urn:cjaw', 'position': 'A', 'seat': nm.SEAT_STEP3, 'count': 3}
+        s = vise_stack(fixture='urn:chuck', jaws=jaws)
+        self.assertTrue(self.lib.check_stack(s))              # the steps are only on the reversed side
+        jaws['reversed'] = True
+        self.assertEqual(self.lib.check_stack(s), [])
+        self.lib.register('urn:csoft', 'Chuck soft', nm.SOFT_JAW, ['FM_Bolt', 'FM_Grip'], jaw_interface='Chuck 160')
+        s['jaws'] = {'urn': 'urn:csoft', 'position': 'A', 'seat': nm.SEAT_STEP, 'count': 3}
+        self.assertIn('Soft jaws', ' '.join(self.lib.check_stack(s)))
+
+    def test_chuck_range_is_only_for_its_own_jaw_at_the_face(self):
+        self.lib.item('urn:chuck')['ranges_cm'] = {'A': [3.0, 12.0]}
+        s = vise_stack(fixture='urn:chuck', jaws={'urn': 'urn:cjaw', 'position': 'A', 'seat': nm.SEAT_STEP, 'count': 3})
+        self.assertEqual(tuple(self.lib.clamp_range(s)), (3.0, 12.0))
+        s['jaws']['seat'] = nm.SEAT_STEP2
+        self.assertIsNone(self.lib.clamp_range(s))
+        self.lib.item('urn:chuck')['ranges_cm'] = nm.parse_ranges('A 0-110, A1 30-120, AR1 50-140')
+        self.assertEqual(tuple(self.lib.clamp_range(s)), (3.0, 12.0))
+        s['jaws']['reversed'] = True
+        self.assertEqual(tuple(self.lib.clamp_range(s)), (5.0, 14.0))
+        s['jaws'].update(reversed=False, seat=nm.SEAT_STEP)
+        self.assertEqual(tuple(self.lib.clamp_range(s)), (0.0, 11.0))
+        self.lib.item('urn:chuck')['range_jaw'] = 'urn:other'
+        self.assertIsNone(self.lib.clamp_range(s))
 
     def test_fixture_stack(self):
         s = vise_stack(fixture='urn:fix', jaws=None,
@@ -226,6 +273,23 @@ class StackSignature(unittest.TestCase):
                      {'jaws': dict(self.ST['jaws'], reversed=True)}, {'offsets': {'x_cm': 0.1}}, {'riser': {'urn': 'r'}}):
             self.assertNotEqual(one, L.stack_signature(dict(self.ST, **edit)), edit)
         self.assertNotEqual(one, L.stack_signature(self.ST, {'centering': False}))
+
+    def test_shift_belongs_to_the_job(self):
+        self.assertIs(L.with_shift(self.ST, None), self.ST)
+        self.assertIs(L.with_shift(self.ST, (0, 0, 0)), self.ST)
+        up = L.with_shift(self.ST, (0, 0, -4))
+        self.assertNotIn('shift', self.ST)
+        self.assertNotIn('shift', L.stack_signature(self.ST))           # older jobs compare the same
+        self.assertTrue(L.only_shifted(L.stack_signature(self.ST), L.stack_signature(up)))
+        self.assertFalse(L.only_shifted(L.stack_signature(self.ST), L.stack_signature(self.ST)))
+        self.assertFalse(L.only_shifted(L.stack_signature(self.ST), L.stack_signature(dict(up, riser={'urn': 'r'}))))
+        self.assertFalse(L.only_shifted(None, L.stack_signature(up)))
+
+    def test_saved_shift(self):
+        self.assertEqual(L.saved_shift({'op1_shift': [0, 0, -4]}, 'op1'), (0, 0, -4))
+        self.assertEqual(L.saved_shift({'op2_raise': 0.32}, 'op2'), (0, 0, 0.32))      # Raise part, before 0.44.8
+        for rec in (None, {}, {'op2_shift': None, 'op2_raise': 0.0}, {'op2_shift': 'x'}, {'op2_shift': [1]}):
+            self.assertIsNone(L.saved_shift(rec, 'op2'))
 
 
 if __name__ == '__main__':

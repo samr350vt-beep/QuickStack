@@ -16,9 +16,9 @@ SETUP_KEYS = (('Prep', 'prep'), ('OP 1', 'op1'), ('OP2 Softjaws', 'softjaw')) + 
 # Job settings Orient uses for its defaults: OP 2 and later each have a stack, WCS, work offset and
 # the side the part sits on.
 CARRY = ('machine', 'machine_name', 'stack', 'stack_name', 'stack_prep', 'stock_spec',
-         'op1_grip', 'softjaw', 'dv_pct', 'op_count') + tuple(
+         'op1_grip', 'op1_offset', 'softjaw', 'dv_pct', 'op_count', 'prep_jaws', 'op1_jaws') + tuple(
     f.format(k) for k in qo.all_later_keys()
-    for f in ('stack_{}', '{}_wcs', '{}_offset', '{}_pose', '{}_turn'))
+    for f in ('stack_{}', '{}_wcs', '{}_offset', '{}_pose', '{}_turn', '{}_jaws'))
 
 PARENT_OPS = "Parent job's operations"
 
@@ -47,7 +47,7 @@ def has_parent_ops(seed, slot):
 def soft_jaw_settings(seed):
     """The parent's Soft Jaws settings for the new job, without the gap its jaws were cut at: this
     part's jaws aren't cut yet, and the gap would count as one this job was cut at."""
-    return {k: v for k, v in ((seed or {}).get('softjaw') or {}).items() if k != 'opening_cm'}
+    return {k: v for k, v in ((seed or {}).get('softjaw') or {}).items() if k not in ('opening_cm', 'cut_shift')}
 
 
 def build_seed(parent_job, parent_name, keep_orientation, repick, seed_id=None, ops=None):

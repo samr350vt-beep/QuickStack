@@ -71,7 +71,6 @@ def _first_picture(design, lib, stack):
         trail.step('Show in 3D: no picture ({})'.format(ex))
 
 
-ROLE_LABELS = {'jaw1': 'Jaw 1', 'jaw2': 'Jaw 2', 'carriage1': 'Carrier 1', 'carriage2': 'Carrier 2'}
 RED, YELLOW = (220, 40, 40), (235, 190, 30)
 
 
@@ -86,7 +85,10 @@ def _parts(design):
         a = native.attributes.itemByName(fs.ATTR, fs.ROLE_ATTR)
         role = a.value if a else native.name
         base = role[:-2] if role.endswith('_b') else role
-        label = ROLE_LABELS.get(base) or native.component.name
+        label = native.component.name
+        for start, word in (('jaw', 'Jaw '), ('carriage', 'Carrier ')):
+            if base.startswith(start) and base[len(start):].isdigit():
+                label = word + base[len(start):]
         if role.endswith('_b'):
             label += ' (vise 2)'
         out[label] = native.createForAssemblyContext(group)
@@ -122,7 +124,8 @@ def _interference(design, a, b):
 def _overlaps(design):
     """[(part a, part b, [(volume cm3, (dx, dy, dz) cm)], [interference bodies])] between different
     parts of the placed stack. Overlaps inside one part's own file (e.g. a vise's screw in its
-    body) aren't the stack's business and are left out."""
+    body) aren't the stack's business and are left out, and so are faces that only touch."""
+    from . import fitcheck as F
     parts = _parts(design)
     bodies = {name: _bodies(o) for name, o in parts.items()}
     inside = set()
@@ -138,7 +141,7 @@ def _overlaps(design):
             for r in _interference(design, bodies[a], bodies[b]):
                 ib = r.interferenceBody
                 for lump in ib.lumps:
-                    if _lump_key(lump) in inside:
+                    if _lump_key(lump) in inside or F.touching(lump.volume, lump.area):
                         continue
                     bb = lump.boundingBox
                     lumps.append((lump.volume, (bb.maxPoint.x - bb.minPoint.x, bb.maxPoint.y - bb.minPoint.y,
@@ -195,10 +198,10 @@ def check_fit(stack_id, units='mm', tell=True):
                     (r[1], 'the largest opening, ' + F.length(r[1], units))]
     else:
         w = 2 * 2.54
-        openings = [(w, F.length(w, units) + ' (the vise has no clamping range in Register, so '
+        openings = [(w, F.length(w, units) + ' (there is no clamping range for these jaws in Register, so '
                         'only this opening was checked)')]
     holder = lib.item(stack['fixture']) or {}
-    if holder.get('kind') != nm.VISE:
+    if holder.get('kind') not in nm.JAWED:
         openings = openings[:1]                     # a fixture's parts don't move
     # Largest first, so the usual end state (no problem: show the smallest) needs no rebuild.
     order = list(range(len(openings)))[::-1]

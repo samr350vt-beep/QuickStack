@@ -67,8 +67,7 @@ class _Controller(object):
                             bool(self.cfg.get('local_jobs')))
         g.addTextBoxCommandInput('local', 'Folder', self.cfg.get('local_folder') or 'No folder chosen', 2, True)
         g.addBoolValueInput('local_browse', 'Choose folder…', False, '', False)
-        g.addTextBoxCommandInput('local_note', '', 'Fixtures are copied into each job and the job is exported '
-                                                   'as .f3d to this folder after every step.', 2, True)
+        g.addTextBoxCommandInput('local_note', '', self._local_text(), 4, True)
         g.addBoolValueInput('work_orders', WORK_ORDERS_LABEL, True, '', bool(self.cfg.get('work_orders'))).tooltip = (
             'You choose the folder above once: the one all your work orders go in. New Job asks for the work order '
             'number, and the first Build makes that work order\'s folder in it, with CAMPLETE, '
@@ -76,6 +75,10 @@ class _Controller(object):
             'programs into it.\nA folder called WORK ORDER TEMPLATE next to them is copied for each new one.')
         g.addTextBoxCommandInput('jobs', 'Cloud folder', _folder_label(self.cfg), 2, True)
         g.addBoolValueInput('use_active', 'Use the folder open in the Data Panel', False, '', False)
+        g.addStringValueInput('job_ending', 'Add to job names', self.cfg.get('job_ending') or '').tooltip = (
+            'Goes on the end of a new job\'s file name, after the part\'s name. With Machining, a job for '
+            'Bracket is saved as Bracket Machining.\nLeave it blank to use just the part\'s name. A name you '
+            'type in New From Job is used as typed. Jobs already saved keep their names.')
         # 2. The shop's settings file
         grp = i.addGroupCommandInput('g_shop', 'Shop settings (the same on every computer)')
         grp.isExpanded = False
@@ -112,6 +115,11 @@ class _Controller(object):
         self._shop_locks()
         self.cmd.setDialogInitialSize(460, 640)
 
+    def _local_text(self):
+        warning = config_file.synced_warning(self.cfg.get('local_folder')) if self.cfg.get('local_jobs') else ''
+        return warning or ('Fixtures are copied into each job and the job is exported as .f3d to this folder after '
+                           'every step.')
+
     def _build_defaults(self, i):
         from .fusion_job import SRC_BY_KEY, MODE_DOWN, MODE_UP
         from .orient import MODE_LABELS
@@ -145,8 +153,8 @@ class _Controller(object):
         drop(g, 'setups', 'Setups', [(n, str(n)) for n in qd.SETUPS], d['setups'],
              'Orient Part: how many setups a new job starts with. 1 is OP 1 only, 2 adds OP 2, and so on.')
         drop(g, 'op2_offset', 'OP 2 offset', list(OP2_OFFSETS), d['op2_offset'],
-             'Orient Part: work offset for OP 2. OP 1 is always G54.')
-        g.addTextBoxCommandInput('def_wcs_note', '', 'WCS (table top or part top) is set on each machine: '
+             'Orient Part: work offset for OP 2. It starts higher when OP 1 (set in Machine) is on this one or above.')
+        g.addTextBoxCommandInput('def_wcs_note', '', 'WCS and the OP 1 offset are set on each machine: '
                                                      'click Machine.', 2, True)
         drop(g, 'stock_mode', 'Stock mode', list(MODE_LABELS), d['stock_mode'],
              'Orient Part: how the stock is sized.')
@@ -159,6 +167,10 @@ class _Controller(object):
                          'Orient Part warns when there is less, on every job.\n'
                          'It\'s added to what the jaws grip, and doesn\'t change the stock size. '
                          '0 = warn only when the part sits down between the jaws.')
+        relief = g.addValueInput('def_relief_tool_cm', 'Soft jaw relief end mill', _length_units(),
+                                 adsk.core.ValueInput.createByReal(d['relief_tool_cm']))
+        relief.tooltip = ('Soft Jaws: the Corner relief end mill a job starts with, until you cut its jaws with '
+                          'another one.')
         self._build_stack_defaults(section('stacks', 'Stacks and templates'), drop, d)
         g = section('toolpaths', 'Toolpaths')
         drop(g, 'generate', 'Generate', list(qd.GENERATE_LABELS), d['generate'],
@@ -167,6 +179,14 @@ class _Controller(object):
              'Operations copied by New From Job are never generated: they need re-picking first.')
         g.addTextBoxCommandInput('def_gen_note', '', 'Every Build: only toolpaths that have never been '
                                                      'generated. Regenerate out-of-date ones yourself.', 2, True)
+        g = section('view', 'After Build')
+        drop(g, 'show_first_op', 'Show', list(qd.SHOW_LABELS), d['show_first_op'],
+             'When Build adds stacks to a job: leave them all showing, or only the first op\'s (Prep if there is one, '
+             'else OP 1). Turn the others on with their light bulbs. What you show or hide later stays that way.')
+        g = section('notes', 'Setup notes')
+        drop(g, 'setup_notes', 'Workholding in setup notes', list(qd.NOTES_LABELS), d['setup_notes'],
+             'Orient Part and Soft Jaws write the stack, plate, vise or chuck and jaws in each setup\'s notes, so '
+             'a post that prints the notes puts them at the top of the program. Your own notes are kept.')
         g = section('milling', 'Milling > Setup buttons')
         g.addTextBoxCommandInput('def_mill_note', '', 'QuickStack buttons to show in Manufacture, on the Milling '
                                                       'tab, next to New Setup. All of them stay on the '
@@ -302,6 +322,7 @@ class _Controller(object):
             if item is not None and item.name in by_text:
                 out[key] = by_text[item.name]
         out['op1_clear_cm'] = self.inputs.itemById('def_op1_clear_cm').value
+        out['relief_tool_cm'] = self.inputs.itemById('def_relief_tool_cm').value
         out['milling_buttons'] = [k for k in qd.MILLING_IDS if self.inputs.itemById('def_mill_' + k).value]
         self.cfg['defaults'] = qd.keep_saved_wcs(qd.get({'defaults': out}), self.cfg)
 
@@ -348,6 +369,7 @@ class _Controller(object):
             self.inputs.itemById('hub').text = self.cfg['hub_library_folder_name']
         elif inp.id == 'local_jobs':
             self.cfg['local_jobs'] = inp.value
+            self.inputs.itemById('local_note').text = self._local_text()
         elif inp.id == 'work_orders':
             self.cfg['work_orders'] = inp.value
         elif inp.id == 'local_browse':
@@ -356,6 +378,7 @@ class _Controller(object):
             if dlg.showDialog() == adsk.core.DialogResults.DialogOK:
                 self.cfg['local_folder'] = dlg.folder
                 self.inputs.itemById('local').text = dlg.folder
+                self.inputs.itemById('local_note').text = self._local_text()
         elif inp.id == 'browse':
             dlg = _ui().createFolderDialog()
             dlg.title = 'QuickStack library folder'
@@ -377,6 +400,7 @@ class _Controller(object):
             self.cfg['library_path'] = target
         before = qd.get(self.cfg)['milling_buttons']
         self._read_defaults()
+        self.cfg['job_ending'] = ' '.join(self.inputs.itemById('job_ending').value.split())
         self.cfg.pop(config_file.LOST, None)         # looked at and set again
         shop_line = self._save_shop()
         save_config(self.cfg)
@@ -410,6 +434,8 @@ class _Controller(object):
                             'you choose one.')
             else:
                 msgs.append('Jobs: on this computer, exported to ' + self.cfg['local_folder'])
+                if config_file.synced_by(self.cfg['local_folder']):
+                    msgs.append(config_file.synced_warning(self.cfg['local_folder']))
         else:
             msgs.append('Jobs folder: ' + _folder_label(self.cfg))
         if self.cfg.get('work_orders'):

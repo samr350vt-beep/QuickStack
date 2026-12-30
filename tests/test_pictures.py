@@ -209,5 +209,31 @@ class CropTest(unittest.TestCase):
         self.assertAlmostEqual(pic.display_scale(None, (280, 170)), 0.5)
 
 
+class SideToSeeTest(unittest.TestCase):
+    CORNER = (1.0, -1.0, 0.8)
+
+    def test_upright_setup_keeps_your_view(self):
+        axes = [(1, 0, 0), (0, 1, 0), (0, 0, 1)]
+        self.assertEqual(pic.side_to_see((0, -0.6, 0.8), (0, 0.8, 0.6), axes, self.CORNER), ((0, -0.6, 0.8), (0, 0.8, 0.6)))
+
+    def test_flipped_setup_is_seen_from_its_own_top(self):
+        axes = [(-1, 0, 0), (0, 1, 0), (0, 0, -1)]                  # OP 2: Z points down in the job
+        away, up = pic.side_to_see((0, -0.6, 0.8), (0, 0.8, 0.6), axes, self.CORNER)
+        self.assertLess(away[2], 0)                                 # from below in the job = above the op
+        self.assertLess(away[1], 0)                                 # still its front
+        self.assertEqual(up, (0, 0, -1))
+        self.assertAlmostEqual(sum(v * v for v in away), 1.0)
+
+
+class FramedTest(unittest.TestCase):
+    def test_square_on_and_from_a_corner(self):
+        lo, hi = (-1.0, -2.0, 0.0), (1.0, 2.0, 6.0)
+        self.assertEqual(pic.framed(lo, hi, (1, 0, 0), (0, 0, 1)), (2.0, 6.0))     # from the front
+        r = 0.5 ** 0.5
+        w, h = pic.framed(lo, hi, (r, r, 0), (0, 0, 1))                            # turned 45 degrees
+        self.assertAlmostEqual(w, 6 * r)
+        self.assertAlmostEqual(h, 6.0)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -189,7 +189,7 @@ def created(args):
                       'job in your local jobs folder, or any job .f3d on this computer. Saved files open '
                       'as a copy; the file is not changed.')
         # The new part: the same three choices as New Job's "Part from".
-        from .fusion_job import SRC_FILE, SRC_OPEN, SRC_PANEL, SRC_BY_KEY, _panel_designs
+        from .fusion_job import SRC_FILE, SRC_OPEN, SRC_PANEL, SRC_BY_KEY, fill_panel_designs
         from .fusion_register import load_config
         from . import defaults as qd
         start = SRC_BY_KEY[qd.get(load_config())['newfrom_part_from']]   # Settings > Defaults
@@ -204,12 +204,7 @@ def created(args):
             op.listItems.add(lab, k == 0)
         if not parts:
             op.listItems.add('(no other design open)', True)
-        files = _panel_designs()
-        pf = i.addDropDownCommandInput('panel_file', 'Design', dd)
-        for k, (lab, _) in enumerate(files):
-            pf.listItems.add(lab, k == 0)
-        if not files:
-            pf.listItems.add('(no designs in the open Data Panel folder)', True)
+        i.addDropDownCommandInput('panel_file', 'Design', dd)
         nm_in = i.addStringValueInput('job_name', 'Part name', '')
         nm_in.tooltip = ('Used for the new job\'s file name, and with OP1, OP2 ... as each setup\'s program comment. '
                          'Leave it blank to use the new part\'s file name.')
@@ -226,7 +221,7 @@ def created(args):
         i.addTextBoxCommandInput('note', '', 'Build opens Orient Part for the new part with '
                                  'the parent\'s machine, stacks and stock settings. The parent job is not '
                                  'changed.', 3, True)
-        state = {'jobs': dict(jobs), 'saved': dict(saved), 'parts': dict(parts), 'files': dict(files),
+        state = {'jobs': dict(jobs), 'saved': dict(saved), 'parts': dict(parts), 'files': None,
                  'path': None}
 
         def show(ins):
@@ -235,6 +230,7 @@ def created(args):
             ins.itemById('part_browse').isVisible = mode == SRC_FILE
             ins.itemById('open_part').isVisible = mode == SRC_OPEN
             ins.itemById('panel_file').isVisible = mode == SRC_PANEL
+            fill_panel_designs(ins.itemById('panel_file'), state, mode == SRC_PANEL)
         show(i)
         try:
             cmd.okButtonText = 'Build'
@@ -282,7 +278,7 @@ def created(args):
                     errs = _part_errors(part_doc, None) if part_doc else ['Open the new part design first.']
                 else:
                     it = inp.itemById('panel_file').selectedItem
-                    panel_file = state['files'].get(it.name) if it else None
+                    panel_file = (state['files'] or {}).get(it.name) if it else None
                     errs = [] if panel_file else ['Open the folder with the new part in the Data Panel first.']
                 if errs:                              # before the parent file is opened or anything made
                     _ui().messageBox('\n'.join(errs), 'QuickStack')

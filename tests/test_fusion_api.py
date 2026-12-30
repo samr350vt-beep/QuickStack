@@ -224,10 +224,25 @@ class SaveFolder(unittest.TestCase):
         self.assertIn('could not be found', self.fj._save(self.design, 'x'))
         self.assertEqual(self.saved_in(), 'Jobs')
 
+    def test_a_local_job_in_a_synced_folder_says_so(self):
+        with tempfile.TemporaryDirectory() as top:
+            folder = os.path.join(top, 'OneDrive - Shop')
+            self.config.update(local_jobs=True, local_folder=folder)
+            with mock.patch.object(self.fj, '_save_block_missing', return_value=None):
+                self.start(folder_id='f1')
+            manager = self.design.exportManager
+            manager.createFusionArchiveExportOptions.side_effect = lambda path: path
+            manager.execute.side_effect = lambda path: open(path, 'wb').close()
+            said = self.fj._save(self.design, 'x')
+            self.assertIn('⚠ This folder is in OneDrive', said)
+            self.assertNotIn('not saved to the cloud', said)
+            self.assertEqual(os.listdir(folder), ['Part-100.f3d'])
+
     def test_keep_jobs_local_wins(self):
         with tempfile.TemporaryDirectory() as folder:
             self.config.update(local_jobs=True, local_folder=folder)
-            self.start(folder_id='f1')
+            with mock.patch.object(self.fj, '_save_block_missing', return_value=None):  # the save block is on
+                self.start(folder_id='f1')
             manager = self.design.exportManager
             manager.createFusionArchiveExportOptions.side_effect = lambda path: path
             manager.execute.side_effect = lambda path: open(path, 'wb').close()

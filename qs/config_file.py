@@ -51,6 +51,36 @@ def where_jobs_go(cfg, job_is_local=False, job_in_cloud=False):
     return CLOUD, None
 
 
+# Programs that upload everything in their folder: {start of the folder's name: what to call it}.
+SYNCED = (('onedrive', 'OneDrive'), ('dropbox', 'Dropbox'), ('google drive', 'Google Drive'),
+          ('googledrive', 'Google Drive'), ('my drive', 'Google Drive'), ('icloud', 'iCloud'),
+          ('com~apple~clouddocs', 'iCloud'), ('box sync', 'Box'), ('cloudstorage', 'a cloud folder'))
+ONEDRIVE_VARS = ('OneDrive', 'OneDriveCommercial', 'OneDriveConsumer')      # set by OneDrive on Windows
+
+
+def synced_by(folder, env=None):
+    """The program that looks like it uploads this folder ('OneDrive'), or None. It goes by names, so a
+    SharePoint library synced under the company's own name isn't noticed."""
+    norm = lambda p: os.path.expanduser(str(p)).replace('\\', '/').rstrip('/').lower()
+    path, env = norm(folder or ''), os.environ if env is None else env
+    for var in ONEDRIVE_VARS:
+        root = norm(env.get(var) or '')
+        if root and (path + '/').startswith(root + '/'):
+            return 'OneDrive'
+    parts = path.split('/')
+    if 'box' in parts:
+        return 'Box'
+    return next((name for start, name in SYNCED if any(p.startswith(start) for p in parts)), None)
+
+
+def synced_warning(folder, env=None):
+    """What to tell someone whose 'never the cloud' folder is uploaded by another program, or ''."""
+    by = synced_by(folder, env)
+    return '' if by is None else (
+        '⚠ This folder is in {}, which normally uploads everything in it. If these jobs may not leave this computer, '
+        'choose another folder in Settings.'.format(by))
+
+
 # Settings that point at a folder or file on this computer.
 PATH_KEYS = ('local_folder', 'library_path', 'prep_template')
 

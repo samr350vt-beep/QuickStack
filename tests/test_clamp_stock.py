@@ -15,6 +15,7 @@ class ClampLines(FusionStandIn):
         ctl.lib = types.SimpleNamespace(clamp_stock=lambda st: got,
                                         item=lambda urn: {'name': 'Serrated', 'kind': kind})
         ctl.qs_cfg = {'defaults': {'op1_clear_cm': clear}}
+        ctl._op_shift = lambda key: None
         ctl._stack = lambda: {'jaws': {'urn': 'urn:jaw'}}
         ctl._mode, ctl._axis = (lambda: mode), (lambda: om.AXIS_X)
         ctl._fmt = lambda cm: '{:g} mm'.format(round(cm * 10, 3))

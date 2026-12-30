@@ -12,6 +12,7 @@ the library files (each in its own file's coordinates):
   holder  its FM_ZP_<pattern> stud on the plate receiver, turned by the stack rotation; with no
           plate, its bottom point (FM_Bottom or a stud) on the adapter spot or the world origin
   jaws    FM_Bolt on the seats, slid along seat X so the grips are StockY apart
+  chuck   jaw 1 on its one seat, the rest turned evenly about FM_Center; the stock on that axis
   stock   FM_Stock on jaw 1's grip, centred between the jaws, Y across the jaws, Z up
 """
 
@@ -118,10 +119,10 @@ def layout(stack, plate_frames, holder, holder_frames, jaw, jaw_frames, stock_w,
     """Desired world transforms.
 
     Returns {'occ': {role: occurrence transform}, 'targets': {role: (fm_name, world frame of
-    that FM origin)}, 'slide': jaw slide in cm}. Roles: adapter, plate, riser, holder, jaw1, jaw2,
-    carriage1, carriage2, stock.
+    that FM origin)}, 'slide': jaw slide in cm}. Roles: adapter, plate, riser, holder, jaw1, jaw2
+    (jaw3 and up on a chuck), a carriage for each jaw that rides on one, stock.
 
-    stock_w is what the jaws close on (stock width, or the dovetail width for dovetail jaws);
+    stock_w is what the jaws close on (stock width, bar diameter, or the dovetail width for dovetail jaws);
     drop is how far the stock bottom sits below the grip (the dovetail depth, else 0).
     """
     occ, targets = {}, {}
@@ -186,15 +187,19 @@ def layout(stack, plate_frames, holder, holder_frames, jaw, jaw_frames, stock_w,
         stock = mul(H, _get(holder_frames, mount_name, holder['name']))
         stock = mul(stock, mul(trans((off.get('x_cm', 0), off.get('y_cm', 0), off.get('z_cm', 0))),
                                rotz(off.get('rot_deg', 0))))
+        stock = mul(stock, trans((0.0, 0.0, -drop)))      # a dovetail reaches down into the fixture
         occ['stock'] = stock
         targets['stock'] = (nm.STOCK, stock)
         return {'occ': occ, 'targets': targets, 'slide': 0.0}
 
+    if holder['kind'] == nm.CHUCK:
+        return _chuck(stack, holder, holder_frames, jaw, jaw_frames, stock_w, drop, occ, targets, carriage_frames)
     if holder['kind'] != nm.VISE:
-        raise LayoutError('Only vises and single-mount fixtures are supported so far.')
+        raise LayoutError('A {} can\'t hold the stock.'.format(nm.KIND_LABELS.get(holder['kind'], holder['kind'])))
 
     # --- jaws
     jaws = stack['jaws']
+    stock_w = stock_w + 2.0 * nm.low_inset(jaws, jaw)     # step edge to step edge
     pos = jaws['position']
     c_bolt_name = carriage_bolt(pos, carriage_frames)
     vpos = vise_seat_position(pos, holder_frames, carriage_frames)
@@ -279,8 +284,91 @@ def layout(stack, plate_frames, holder, holder_frames, jaw, jaw_frames, stock_w,
     return {'occ': occ, 'targets': targets, 'slide': slide, 'gap': gap}
 
 
-def layout_stack(stack, plate_frames, holder, holder_frames, jaw, jaw_frames, stock_w, drop=0.0,
-                 riser_frames=None, carriage_frames=None, adapter_frames=None):
+def _chuck(stack, holder, holder_frames, jaw, jaw_frames, dia, drop, occ, targets, carriage_frames=None):
+    """The jaws and stock of a centering chuck, added to occ / targets. Jaw 1 is on the chuck's one seat,
+    the others are the same jaw turned about the axis, and every grip ends half of dia from the axis.
+
+    Only the seat's position is used, and a jaw faces from its FM_Bolt toward its FM_Grip (or toward
+    FM_GripRev when reversed), so it doesn't matter which way X was drawn on either. A step can be on the
+    far side of the bolt, so its distance is measured along that same direction.
+
+    A chuck's base jaws can be a sliding carrier (one file, placed under every jaw): its FM_Bolt goes where
+    the jaw bolts on, X toward the axis, so it slides with the jaw whichever way the jaw is turned."""
+    H, jaws, off = occ['holder'], stack['jaws'], stack.get('offsets') or {}
+    dot = lambda u, v: sum(u[k] * v[k] for k in range(3))
+    center = mul(H, _get(holder_frames, nm.CENTER, holder['name']))
+    c, z = origin(center), axis(center, 2)
+    seat = origin(mul(H, _get(holder_frames, nm.seat_name(jaws.get('position') or 'A', 1), holder['name'])))
+    up = dot([seat[k] - c[k] for k in range(3)], z)                    # seat height above FM_Center
+    inward = tuple(c[k] + z[k] * up - seat[k] for k in range(3))
+    reach = math.sqrt(dot(inward, inward))                             # seat to the chuck's axis
+    if reach < 1e-6:
+        raise LayoutError('{}: FM_JawSeat_A1 is on the chuck\'s axis. It belongs on a jaw slot.'.format(holder['name']))
+    u = tuple(v / reach for v in inward)
+
+    bolt = _get(jaw_frames, nm.BOLT, jaw['name'])
+    turned, b, bz = is_turned(jaws), origin(bolt), axis(bolt, 2)
+    first = origin(_get(jaw_frames, nm.grip_name(turned), jaw['name']))
+    grip = origin(_get(jaw_frames, nm.grip_name(turned, jaws.get('seat') or nm.SEAT_STEP), jaw['name']))
+    d = [first[k] - b[k] for k in range(3)]
+    d = [d[k] - bz[k] * dot(d, bz) for k in range(3)]
+    long = math.sqrt(dot(d, d))
+    if long < 1e-6:                                                    # the grip is right at the bolt
+        d, long = [(-1.0 if turned else 1.0) * v for v in axis(bolt, 0)], 1.0
+    d = tuple(v / long for v in d)
+    facing = frame(b, d, _cross(bz, d), bz)                            # FM_Bolt with X the way the jaw faces
+    to_grip = [grip[k] - b[k] for k in range(3)]
+    slide = reach - dot(to_grip, d) - dia / 2.0                        # + closes, - opens
+
+    axis_frame = frame(c, axis(center, 0), axis(center, 1), z)
+    seat1 = mul(frame(seat, u, _cross(z, u), z), trans((slide, 0.0, 0.0)))
+    roles = nm.jaw_roles(holder, stack)
+    for role, deg in zip(roles, nm.jaw_angles(len(roles))):
+        spin = mul(mul(axis_frame, rotz(deg)), inv(axis_frame))
+        occ[role] = mul(mul(spin, seat1), inv(facing))
+        targets[role] = (nm.BOLT, mul(occ[role], bolt))
+        if carriage_frames is not None:
+            under = 'carriage' + role[3:]
+            spot = mul(spin, seat1)
+            occ[under] = mul(spot, inv(_get(carriage_frames, nm.BOLT, 'The sliding carrier')))
+            targets[under] = (nm.BOLT, spot)
+
+    rise = up + dot(to_grip, bz) - drop
+    stock = frame(tuple(c[k] + z[k] * rise for k in range(3)), axis(center, 0), axis(center, 1), z)
+    stock = mul(stock, mul(trans((off.get('x_cm', 0), off.get('y_cm', 0), off.get('z_cm', 0))),
+                           rotz(off.get('rot_deg', 0))))
+    occ['stock'] = stock
+    targets['stock'] = (nm.STOCK, stock)
+    return {'occ': occ, 'targets': targets, 'slide': slide, 'gap': dia, 'round': True}
+
+
+def layout_stack(stack, *args, **kw):
+    """The stack laid out, with the job's own shift of the stock / part (stack['shift']) applied."""
+    return shift_held(_layout_stack(stack, *args, **kw), stack.get('shift'))
+
+
+def shift_held(res, shift):
+    """Move what the stack holds (the 'stock' frame) by shift = (x, y, z) in cm along the machine's axes
+    (the plate's, at stack rotation 0); the plate, vise and jaws stay. 'across' is how much of it goes
+    across the jaws, so off the middle of the vise."""
+    if not shift or not any(shift):
+        return res
+    was = res['occ']['stock']
+    now = mul(trans(tuple(shift)), was)
+    name = res['targets']['stock'][0]
+    out = dict(res, occ=dict(res['occ'], stock=now), targets=dict(res['targets'], stock=(name, now)))
+    y = axis(was, 1)
+    if res.get('round'):                               # a chuck: off its axis in any direction
+        z = axis(was, 2)
+        along = sum(shift[k] * z[k] for k in range(3))
+        out['across'] = math.sqrt(max(0.0, sum(v * v for v in shift) - along * along))
+        return out
+    out['across'] = abs(sum(shift[k] * y[k] for k in range(3))) if 'jaw1' in res['occ'] else 0.0
+    return out
+
+
+def _layout_stack(stack, plate_frames, holder, holder_frames, jaw, jaw_frames, stock_w, drop=0.0,
+                  riser_frames=None, carriage_frames=None, adapter_frames=None):
     """layout() for one vise, or both vises of a two-vise stack (stack['plate2'])."""
     if not stack.get('plate2'):
         res = layout(stack, plate_frames, holder, holder_frames, jaw, jaw_frames, stock_w, drop,
@@ -335,6 +423,7 @@ def place_held(res, held):
     targets = {k: (name, mul(T, w)) for k, (name, w) in res['targets'].items() if k != 'stock'}
     out = dict(res, occ=occ, targets=targets)
     out['held'] = held
+    out['base'] = T                                   # that op's machine axes, in the job
     return out
 
 

@@ -129,7 +129,7 @@
       <li><b>A design in the Data Panel folder (a copy)</b>: the folder open in the Data Panel.</li>
     </ul>
     <p>A copy goes into a new job, so the customer's model is never changed. Then <a href="#orient">Orient Part</a> opens.</p>
-    <p><b>Part name</b>: the job's file name, and part of each <a href="#newjob-programs">program comment</a>. Leave it blank to use the part file's name.</p>
+    <p><b>Part name</b>: the job's file name, and part of each <a href="#newjob-programs">program comment</a>. Leave it blank to use the part file's name. The ending from <a href="#settings-jobs">Settings</a>, if there is one, is added to the file name only.</p>
     <p><b>Work order</b> shows when <a href="#settings-workorders">work order folders</a> are on. Type the number; the first Build in Orient Part makes its folder.</p>
     <details class="sub" id="newjob-programs" data-find="o number program name comment 5551 post">
       <summary>Program numbers and comments</summary>
@@ -172,7 +172,7 @@
       <li>Open the programmed job and click <b>New From Job</b>.</li>
       <li><b>Parent</b>: the job to copy. The list shows open jobs that have been through Orient Part, and the ones in your local jobs folder. For any other saved job, pick <b>Pick a job file on this computer (.f3d)</b>: it opens as an unsaved copy, which you can close without saving once the new job is built.</li>
       <li><b>Part from</b>: where the new part comes from. For SolidWorks, Parasolid and other formats, open the file with File &gt; Open first (this goes through the cloud: not for ITAR parts), then choose <b>The open design</b>.</li>
-      <li><b>Part name</b>: the new job's file name, and part of each <a href="#newjob-programs">program comment</a> (blank uses the part's file name).</li>
+      <li><b>Part name</b>: the new job's file name, and part of each <a href="#newjob-programs">program comment</a>. Used as typed; blank uses the part's file name, plus the ending from <a href="#settings-jobs">Settings</a>.</li>
       <li><b>Orient</b>: <i>Keep the parent's</i> when the new part is modelled the same way round, <i>Re-pick</i> for mirrored or turned parts.</li>
       <li>Click <b>Build</b>. Orient Part opens with the parent's machine, stacks, grip and stock settings. Check the stock for the new part's size and click <b>Build</b> again.</li>
       <li>The result lists every operation that came over without its picks (contours, faces, edges, holes). Re-pick those, delete the operations this part doesn't need, then right-click each setup &gt; <b>Generate</b>.</li>
@@ -202,7 +202,8 @@
       <div>
         <ul>
           <li><b>Machine</b>, then <b>Setups</b>: how many ops the job has. A new job starts with the number in <a href="#settings-defaults">Settings &gt; Defaults</a> (1, OP 1 only, unless you change it). Raise it to add OP 2, up to OP 6. Older jobs open with 2.</li>
-          <li><b>Prep</b> (dovetail jobs only): the stack that holds the raw block. <b>OP 1</b>, <b>OP 2</b> …: the stack that holds the part in that op. Its <a href="#pictures">picture</a>, if it has one, shows under the list.</li>
+          <li>Each op starts with a line and its name in bold: <b>PREP</b> (dovetail jobs only), <b>OP 1</b>, <b>OP 2</b> … Everything down to the next line belongs to that op.</li>
+          <li><b>Stack</b>: what holds the part in that op, or the raw block in Prep. Its <a href="#pictures">picture</a>, if it has one, shows under the list.</li>
           <li><b>Template</b>, under each stack: a toolpath template from your Manufacture template library. It's added when QuickStack first makes that setup; a setup that already exists is never changed. Prep's can also be a template file. Its operations are resized to this job's dovetail; they're recognised by their strategy and tool.</li>
           <li>A new job starts with the stacks and templates chosen in <a href="#settings-defaults">Settings &gt; Defaults</a>.</li>
         </ul>
@@ -220,16 +221,55 @@
           </li>
           <li><b>X along</b> (optional): a straight edge that should run along the jaws, angled ones too. Next time the box shows empty with <b>Last X along</b> ticked under it: the saved edge is still used. Untick it to go back to the usual way round.</li>
           <li><b>Turn</b>: spins the part on the jaws. 90° and 270° make them grip its other two sides, 180° turns it end for end.</li>
+          <li><b>Jaws close on</b> (hard jaws): the width of the part where the jaws touch it. 0 uses its full width; type it in when the jaws hold a narrower section.</li>
           <li><b>WCS</b>: where the setup puts X0 Y0 Z0. It starts at the <a href="#machine-wcs">default of the machine</a> its stack is on.
             <ul>
               <li><i>Table Top Center</i>: the point where the bottom plate of that op's stack sits on the machine. With no stack, Model Top Center is used.</li>
+              <li><i>Zero Point Top Center</i>: the top center of the zero-point plate that stack sits on (its <code>FM_WCS</code>). With no stack, Model Top Center is used.</li>
               <li><i>Model Top Center</i>: the center of the part's side that faces the spindle in that op. After the usual flip that's OP 1's bottom.</li>
             </ul>
           </li>
-          <li><b>Offset</b>: G55 to G59. OP 2 starts at G55, OP 3 at G56, and so on. OP 1 is always G54, and its WCS comes from <a href="#machine-wcs">the machine</a>.</li>
+          <li><b>Offset</b>: the op's work offset. OP 1 starts at <a href="#machine-wcs">the machine's</a> OP 1 offset (G54 unless you changed it), and its WCS comes from the machine too. The others start above OP 1's: OP 2 at G55, OP 3 at G56, and so on. When an op's stack is on another machine than OP 1's, it counts up from that machine's OP 1 offset instead: with OP 1 on a rotary at G55 and the table machine set to G57, OP 2 on the table starts at G58.</li>
         </ul>
         <p class="tip">Fusion lets a face or edge be picked in only one box. If OP 1 already uses the face you want, choose <i>OP 1 top down</i> or <i>OP 1 bottom down</i> instead.</p>
         <p>On a stack tilted for an angled face, the WCS axes come from flat faces of that stack, as you'd pick them by hand. With no stack they come from a flat face or straight edge of the part.</p>
+      </div>
+    </details>
+    <details class="sub" id="orient-jaws" data-find="jaws reversed step seat number of jaws position per job chuck vise">
+      <summary>Jaws for this job: reversed, step, number of jaws</summary>
+      <div>
+        <p>You don't need a stack for every way of using the same vise or chuck. Under each op's <b>Stack</b>, change how its jaws are used for this job only. The rows start as the stack has them, and the stack in the library stays as it is.</p>
+        <ul>
+          <li><b>Jaws</b>: any registered jaws that fit that vise or chuck.</li>
+          <li><b>Jaw position</b>: which mounting position they are in.</li>
+          <li><b>Reversed jaws</b>: turned end for end.</li>
+          <li><b>Rests on</b>: the chuck face or a jaw step, or the jaw step or top of the jaw base on a vise. A chuck's list can change when the jaws are reversed.</li>
+          <li><b>Number of jaws</b>: on a chuck that runs more than one count.</li>
+        </ul>
+        <p>A row shows only when there is something to choose. The clamping range, the checks and <a href="#softjaws">Soft Jaws</a> follow what you pick. The stack's picture still shows the jaws as the stack has them.</p>
+        <p>Picking another stack starts the rows over from that stack. If soft jaws were already cut, run Soft Jaws again after a change.</p>
+      </div>
+    </details>
+    <details class="sub" id="orient-shift" data-find="shift move raise part spacers parallels collet bar offset xyz parameter parameters op1_x op2_x">
+      <summary>Adjust position: shift X, Y and Z</summary>
+      <div>
+        <p>Every op with a stack has <b>Adjust position</b>, Prep and OP 1 too. Tick it to move what that op holds away from its usual place, for this job only.</p>
+        <ul>
+          <li><b>Shift X</b>, <b>Shift Y</b> and <b>Shift Z</b> are the machine's directions as you stand at it. The stock and part move together. Untick it to go back to the usual place.</li>
+          <li>Z minus pushes a bar down into a collet. Z plus holds the part up on spacers or parallels (they aren't drawn).</li>
+          <li>A zero on the plate stays where it is on the machine.</li>
+          <li>On hard jaws a shift across the jaws takes the part off their middle: the message after Build says so. With soft jaws, run <a href="#softjaws">Soft Jaws</a> again after a shift.</li>
+          <li>On a dovetail fixture, OP 1's X and Y slide the block and the part, and the dovetail, pin slot and guide lines stay with the fixture. Prep then cuts them off center in the block, so generate Prep's toolpaths again after a change. There is no Z: the block sits on the top of the fixture. A job whose dovetail block was made before 0.53.4 needs a new job for this.</li>
+        </ul>
+        <p><b>Move it after the job is built.</b> Build also makes these as parameters of the job: <b>OP1_X</b>, <b>OP1_Y</b>, <b>OP1_Z</b>, then <b>OP2_X</b> and so on for every op with a stack (<b>Prep_X</b> for Prep). Change them in <b>Modify &gt; Change Parameters</b> and the job moves right away, no Build needed.</p>
+        <p><b>Open or close the jaws after the job is built.</b> <b>OP2_Jaws</b> (OP3_Jaws and so on) is what that op's jaws close on, or the jaw gap for soft jaws. Change it in the same place and every jaw slides, with its carrier. <b>OP1_Jaws</b> and <b>Prep_Jaws</b> follow the stock size, so change <b>StockY</b> (<b>StockDiameter</b> for a bar) instead. The step, position and Reversed are still picked in Orient Part. Soft jaws need cutting again after their gap changes. The parameters you'd change are starred, so they're at the top of the list.</p>
+        <ul>
+          <li>They are the same numbers as Adjust position. Open Orient Part and it shows what the parameters say; Build sets them to what it shows.</li>
+          <li>OP 1 moves the stock and part, and the later ops move with them. In Prep, OP 2 and later the vise or chuck moves instead, because the part is already in place.</li>
+          <li>Generate the toolpaths again after a change. The jaws don't open or close by themselves: if the part now needs another opening, run Orient Part and Build.</li>
+          <li>Soft jaws already cut keep their old pocket. Run <a href="#softjaws">Soft Jaws</a> again after changing OP 2. A message reminds you when you open Orient Part and again after Build, but not when you only change the parameter.</li>
+          <li>Older jobs get the parameters the next time you Build. A stack with two vises doesn't have them: use Adjust position.</li>
+        </ul>
       </div>
     </details>
     <details class="sub" id="orient-gap" data-find="soft jaw opening blank">
@@ -254,6 +294,19 @@
         <p>Cutting a dovetail needs a box of stock, not a bar.</p>
       </div>
     </details>
+    <details class="sub" id="orient-dovetail-fixture" data-find="60 degree post pin slot dts prep corner lines cutter path">
+      <summary>Dovetail fixture in OP 1</summary>
+      <div>
+        <p>Pick its stack for OP 1 and a vise stack for <b>Prep</b>. Needs box stock.</p>
+        <ul>
+          <li>The Stock sizes are the raw block's. <b>Bottom</b> is what's left between the part and the top of the fixture. The dovetail and the facing are added under it, and any rounding goes between the part and the fixture.</li>
+          <li>Prep gets the block upside down in the vise, with the facing on top and the dovetail and pin slot drawn on the model. Its toolpaths are yours to add: the Prep template is only for dovetail vise jaws.</li>
+          <li>The <b>Dovetail corner lines</b> sketch (under Stock) has a line along each corner of the dovetail, 3 mm past both ends of the block. Pick those for toolpaths, because the pin slot breaks up the model's own edge.</li>
+          <li>The <b>Pin slot cutter path</b> sketch is for roughing the slot with a 1/8" end mill: its outline for a 2D Slot, or its center line. It starts 1 mm clear of the dovetail, so the end mill plunges outside it.</li>
+          <li>The block can be narrower than the top of the fixture, as long as the dovetail fits: Result reminds you to keep tools clear of the fixture. You can also go from a wider block to a narrower one (or back) on a job that has setups.</li>
+        </ul>
+      </div>
+    </details>
     <details class="sub" id="orient-stock" data-find="size allowance round bar casting material raw">
       <summary>Stock</summary>
       <div>
@@ -261,7 +314,7 @@
         <ul>
           <li><b>Relative size box</b>: the part plus <b>Per side</b>, <b>Top</b> and <b>Bottom</b>. These start at the machine's numbers.</li>
           <li><b>Fixed size box</b>: exact X, Y and Z. It starts at the part's size rounded up to <b>Round to</b> (with the top stock and any dovetail in Z) and follows the part. Type your own size to keep it; type 0 to go back.</li>
-          <li><b>Relative / Fixed size cylinder</b>: bar, lying along X or standing.</li>
+          <li><b>Relative / Fixed size cylinder</b>: bar, standing on Z (how it starts) or lying along X. A round part gets its own diameter rounded up to <b>Round to</b>; any other shape gets the bar that holds its corners. <b>Radial</b> adds stock per side.</li>
           <li><b>From solid</b>: a casting or near-net body. Put it in its own component, not inside Part.</li>
         </ul>
       </div>
@@ -271,7 +324,7 @@
       <div>
         <p><b>Result</b> shows the stock, part and dovetail sizes and what the jaws close on. A ✖ line means this stack can't hold the stock, and lists stacks that can. Change the stock or pick another stack.</p>
         <p><b>Under the part … (jaws grip …)</b>, for flat jaws in OP 1: the stock below the part, and how much of it the jaws hold. A ⚠ line shows when the jaws grip more than there is, because the tool could then hit them. Change what it names, or Build anyway. The grip is measured on the jaw in <a href="#register-jaw">Register</a>; for a jaw that isn't measured it's the <a href="#machine">machine's</a> number. To be warned sooner, set <b>OP 1 jaw clearance</b> in <a href="#settings-defaults">Settings &gt; Defaults</a>.</p>
-        <p><b>Build</b> makes the stock, places the stacks, creates the setups and saves the job. Setups are finished just after the dialog closes: wait for the result message.</p>
+        <p><b>Build</b> makes the stock, places the stacks, creates the setups and saves the job. Setups are finished just after the dialog closes: wait for the result message. The first Build saves as it goes. After that, a Build that only moves what's already there saves once, at the end. It also leaves OP 1 alone when its stock, part, jaws and position haven't changed. When it's done, the stack, stock and part are centered in the window. An op that's upside down in the job, like Prep or OP 2, is seen from its own top, so the view cube looks turned over.</p>
       </div>
     </details>
     <p>Run Orient Part again any time: see <a href="#changing">Changing a job that has setups</a>. See also <a href="#toolpaths">Toolpaths</a> and <a href="#setups">The setups you get</a>.</p>
@@ -310,7 +363,7 @@
         <ul>
           <li><b>Part depth in the jaws</b>: from the jaw top down to the face the part rests on.</li>
           <li><b>Part rests</b>: <i>On the pocket floor</i>, or <i>On parallels</i> (the pocket is cut right through and the jaws grip only the sides).</li>
-          <li><b>Corner relief end mill</b>: the cutter for the relief at each sharp corner (.0625" to start with).</li>
+          <li><b>Corner relief end mill</b>: the cutter for the relief at each sharp corner (.0625" to start with; set your own in <a href="#settings-defaults">Settings &gt; Defaults</a>).</li>
           <li><b>Relief clearance past part corners</b> (.010") keeps the part's corner off the jaw. <b>Fillet where reliefs meet walls</b> (.010") rounds the edge of each relief.</li>
           <li><b>Jaw gap when cutting</b>: starts at Orient Part's <a href="#orient-gap">Jaw gap</a>, and a change here is saved there too. It must be smaller than the part and inside what the vise opens to, or nothing is cut and nothing moves.</li>
           <li><b>Sections through the depth</b>: the part is always looked at wherever its shape changes. This adds evenly spaced looks in between: use more for curved sides.</li>
@@ -333,9 +386,10 @@
     <details class="sub" id="softjaws-setup" data-find="machine the jaws op2 softjaws">
       <summary>The OP2 Softjaws setup</summary>
       <div>
-        <p>The first cut adds an <b>OP2 Softjaws</b> setup for machining the jaws. It goes at the end of the list, because OP 2 takes its stock from the setup just above it, and that has to be OP 1.</p>
+        <p><b>Build</b> adds an <b>OP2 Softjaws</b> setup for machining the jaws whenever OP 2 is on soft jaws. Its toolpaths are added when <b>Soft Jaws</b> cuts the pocket. Until then, changing OP 2's stack makes the setup again, or takes it out if the new stack has no soft jaws. It goes at the end of the list, because OP 2 takes its stock from the setup just above it, and that has to be OP 1.</p>
+        <p>Soft Jaws finishes with OP 2's stack showing and centered in the window, and <b>OP2 Softjaws</b> as the active setup.</p>
         <ul>
-          <li>Model: the two cut jaws. Stock: a box around them. WCS: top center of that box.</li>
+          <li>Model: the two cut jaws. Stock: a box around them. WCS: top center of that box, or the same zero and offset as OP 1 if you picked that in <a href="#machine-wcs">Machine</a>.</li>
           <li>Fixtures: the rest of the OP 2 stack, on OP 2's machine. Toolpaths: the <b>Jaw cut</b> template from Orient Part.</li>
         </ul>
         <p>Cutting the jaws again leaves this setup as it is: re-pick its model and regenerate.</p>
@@ -429,10 +483,10 @@
   <div class="body">
     <div class="table-wrap"><table>
       <tr><th>Setup</th><th>Model / stock</th><th>WCS</th></tr>
-      <tr><td>Prep (dovetail only)</td><td>Dovetailed stock / raw block</td><td>Flipped left over right, bottom center</td></tr>
-      <tr><td>OP 1</td><td>Part / the stock</td><td>G54, at the <a href="#machine-wcs">machine's OP 1 WCS default</a></td></tr>
+      <tr><td>Prep (dovetail only)</td><td>Dovetailed stock / raw block</td><td>Flipped left over right, bottom center. When its machine's OP 1 WCS is Zero Point Top Center: the top center of the plate it sits on, with OP 1's offset</td></tr>
+      <tr><td>OP 1</td><td>Part / the stock</td><td>The <a href="#machine-wcs">machine's OP 1 offset</a> (G54 unless changed), at its OP 1 WCS default</td></tr>
       <tr><td>OP 2 … OP 6</td><td>Part / from the setup before it</td><td>G55, G56 …, at the <a href="#orient-op2">WCS picked in Orient Part</a></td></tr>
-      <tr><td>OP2 Softjaws</td><td>The two cut jaws / a box around them</td><td>Top center of that box</td></tr>
+      <tr><td>OP2 Softjaws</td><td>The two cut jaws / a box around them</td><td>Top center of that box, or OP 1's zero and offset (set in <a href="#machine-wcs">Machine</a>)</td></tr>
     </table></div>
     <p>Each setup gets its own Workholding group as fixtures, and its machine. In the browser, <b>Workholding</b>, <b>Stock</b> and <b>Part</b> each have one lightbulb.</p>
   </div>
@@ -454,7 +508,7 @@
   <summary><img src="../resources/rig/32x32.png" alt=""><span>Rig <span class="why">Click where a fixture sits, bolts on and grips</span></span></summary>
   <div class="body">
     <ol>
-      <li>Open the vendor's model. Delete anything that isn't that one piece, and ground what's left.</li>
+      <li>Open the vendor's model. Delete anything that isn't that one piece, and ground what's left. If there are components inside components, right-click each one and choose <b>Ground to Parent</b>, or they stay behind when the fixture moves.</li>
       <li>Click <b>Rig</b> and set <b>Type</b>.</li>
       <li>Fill each box: click the box, then the geometry. A face or circular edge gives its center, a straight edge its midpoint. <b>What to click</b> in the dialog explains every pick.</li>
       <li>Click OK, check the triads and save. Rig then offers to open Register.</li>
@@ -587,7 +641,19 @@
           <li><b>Jaws are measured when you register them</b>, so their clamping range can be worked out. The bodies have to be showing. If a dialog says a jaw is <i>not measured yet</i>, or you changed its shape, open it and register it again.</li>
           <li><b>Check</b> shows how much of the bottom of the stock a flat jaw grips, from FM_Grip up to the top of the gripping face. Orient Part warns when there's less stock than that <a href="#orient-build">under the part</a>.</li>
           <li><b>How it grips</b>: <i>Flat / step</i> or <i>5th Axis vise dovetail</i>.</li>
+          <li><b>Below the step: jaw face sticks in</b> (hard jaws): how far each jaw's flat face under the step sits in past the edge of the step. Only stacks set to <i>Top of jaw base</i> use it, so the jaws close on the part's real width when it's held down there. 3 mm on a Makro-Grip 77 jaw.</li>
           <li><b>Flat stock: pocket floor below jaw top</b> and <b>lip tip back from the corner</b> (dovetail jaws): used when the jaws hold <a href="#orient-dovetail">flat stock on the dovetail edge</a>. Measure them on the jaw with Inspect &gt; Measure. The lip tip is the chamfer's size.</li>
+        </ul>
+      </div>
+    </details>
+    <details class="sub" id="register-dovetail" data-find="60 degree post locating pin dts height width">
+      <summary>Fixtures: Holds the stock by a dovetail</summary>
+      <div>
+        <p>For a post that grips a small 60° dovetail on the bottom of the block, with a locating pin. Rig it with <code>FM_Mount</code> in the middle of its flat top, X along the dovetail toward the pin, and the clamp on the -Y side. Then enter:</p>
+        <ul>
+          <li><b>Dovetail width</b> (at the top of the fixture, its narrowest) and <b>Dovetail height</b>.</li>
+          <li><b>Top of fixture</b>: its width front to back. <b>Pin from center</b>: 0 for no pin.</li>
+          <li><b>Facing over the dovetail</b>: the raw stock Prep faces off first.</li>
         </ul>
       </div>
     </details>
@@ -613,16 +679,19 @@
       <li><b>Fusion machine</b>: from your machine library. Every setup gets it, so simulation, 3+2 tool angles and the post use the real machine.</li>
     </ul>
     <details class="sub" id="machine-wcs" data-find="origin zero x0 y0 z0 g54 pallet table model box point stock top">
-      <summary>WCS default: table top or part top</summary>
+      <summary>WCS defaults, OP 1 offset and soft jaw zero</summary>
       <div>
         <p>Where new setups on this machine put X0 Y0 Z0. Pick one for <b>OP 1 WCS default</b> and one for <b>OP 2 WCS default</b>:</p>
         <ul>
           <li><b>Table Top Center</b>: the point where the stack's bottom plate sits on the machine (its <code>FM_PlateMount</code>). A vise bolted straight to the table uses its <code>FM_Bottom</code>. With no stack, Model Top Center is used.</li>
+          <li><b>Zero Point Top Center</b>: the top center of the zero-point plate (its <code>FM_WCS</code>), or of the adapter plate when the stack has no zero-point plate. Use it when your work offset is set on top of the plate. With no stack, Model Top Center is used.</li>
           <li><b>Model Top Center</b>: the model box point, center of the part's side that faces the spindle in that op.</li>
         </ul>
+        <p><b>OP 1 offset</b> is the work offset new jobs on this machine start OP 1 with (G54 unless you change it). You can pick another for one job in Orient Part. OP 2 and later start on the next ones up: with OP 1 on G55, OP 2 starts on G56.</p>
+        <p><b>Soft jaw cutting WCS</b> is where the OP2 Softjaws setup puts its zero: <b>Top center of the jaws</b> (pick its offset yourself), or <b>Same zero and offset as OP 1</b> for an offset that stays on the plate. The second one needs OP 1 WCS on the zero point or table: a zero on OP 1's part is gone once the soft jaw vise is on.</p>
         <p>It's saved with the machine in the library, so every computer that shares the library gets it. Orient Part's Result shows OP 1's before you click Build. OP 2 and later start at the default of the machine their stack is on, and can be changed in <a href="#orient-op2">Orient Part</a> for one job.</p>
         <p>X, Y and Z point the way the stack's plate does, so the stack sits the right way round on the machine. OP 2's stack is turned over, so its X is reversed. With no stack, OP 1 uses the job's own axes, and OP 2 those flipped left over right.</p>
-        <p>It's set when a setup is first made. A setup that already exists keeps the WCS it has, but one on the table follows the stack when you change it. A machine or job that still says Stock Top, Stock Bottom or Model Bottom Center keeps it until you pick one of these two.</p>
+        <p>It's set when a setup is first made. A setup that already exists keeps the WCS it has, but one on the table or plate follows the stack when you change it. A machine or job that still says Stock Top, Stock Bottom or Model Bottom Center keeps it until you pick one of these.</p>
       </div>
     </details>
     <details class="sub" id="machine-attach" data-find="simulation table part attach point">
@@ -658,13 +727,28 @@
         </ul>
       </div>
     </details>
+    <details class="sub" id="stack-chuck" data-find="chuck 2 3 4 6 jaw round bar diameter collet step reversed lathe">
+      <summary>Chucks</summary>
+      <div>
+        <p>For a self-centering chuck whose jaws all move together. Register the chuck and one of its jaws with the same <a href="#register-type">jaw type</a>. In <b>Jaw counts (chuck)</b> type how many jaws it can run, for example <code>2, 3, 6</code>.</p>
+        <ul>
+          <li><b>Number of jaws</b>: jaw 1 goes on the chuck's one jaw mount and the rest are spaced evenly around its center. A new stack starts with the most the chuck can run.</li>
+          <li><b>Stock sits on</b>: <b>Chuck face</b>, or <b>Jaw step 1</b> / <b>Jaw step 2</b> on stepped jaws. <b>Reversed jaws</b> can have their own steps.</li>
+          <li><b>Stock in Orient Part</b>: a cylinder, <b>Standing on Z</b>. The jaws close on its diameter. A round solid you pick works too.</li>
+          <li><b>OP 2 and later</b>: the jaws close on the part's full width. If they grip a smaller diameter, type it in <b>Jaws close on</b>.</li>
+          <li><b>Base jaws that slide</b>: if you want them to move with the jaws, make one base jaw its own file with <code>FM_Bolt</code> where the top jaw bolts on (Z up, X toward the center of the chuck). Register it as a <b>Sliding carrier</b>, then pick it when you register the chuck. One goes under every jaw.</li>
+          <li><b>Clamping range</b>: diameters, for the jaw picked under <b>Range above is for</b>, one for each place the stock can sit: <code>A 0-110, A1 30-120</code> is 0 to 110&nbsp;mm on the chuck face and 30 to 120&nbsp;mm on jaw step 1. Reversed jaws are <code>AR</code> and <code>AR1</code>. A step with no range, and other jaws, aren't checked.</li>
+        </ul>
+        <p>Soft jaws on a chuck aren't supported yet, and Rig doesn't have a chuck type: add the <a href="#names">joint origins</a> by hand.</p>
+      </div>
+    </details>
     <details class="sub" id="stack-check" data-find="collision interference overlap red yellow">
       <summary>Show in 3D and Check fit</summary>
       <div>
         <p>Both happen after you click OK, in a new design you can close without saving.</p>
         <ul>
           <li><b>Show in 3D after saving</b>: opens the stack with the jaws at the middle of their range, so you can see it goes together the way you want.</li>
-          <li><b>Check fit after saving</b>: builds the stack at its smallest and largest opening and lists every overlap between its parts. It takes a few seconds. A vise with no clamping range is checked at 2&nbsp;in only.
+          <li><b>Check fit after saving</b>: builds the stack at its smallest and largest opening and lists every overlap between its parts. Faces that only touch don't count. It takes a few seconds. A vise with no clamping range is checked at 2&nbsp;in only.
             <ul>
               <li><b>✖ red</b>: parts run into each other. Usually a mount picked at the wrong place or height in Rig, a clamping range past what the vise really does, or a wrong position or rotation. Fix it and check again.</li>
               <li><b>? yellow</b>: shaped like a bolt, screw or pin in its hole. Vendors draw tapped holes at drill size, so this is usually normal. Look at it if it isn't a bolt, screw or pin.</li>
@@ -705,8 +789,11 @@
       <summary>Where jobs are saved</summary>
       <div>
         <ul>
-          <li><b>On this computer (never the cloud)</b>: tick it and choose a folder. Fixtures are copied into the job, and it's exported there as <code>.f3d</code> after every step. Reopen it with File → Open → Open from my computer. A job made this way is never sent to the cloud, even if the setting is turned off later.</li>
+          <li><b>On this computer (never the cloud)</b>: tick it and choose a folder. Fixtures are copied into the job, and it's exported there as <code>.f3d</code> after every step. Reopen it with File → Open → Open from my computer. A job made this way is never sent to Fusion's cloud, even if the setting is turned off later.</li>
+          <li><b>Choose a folder that OneDrive, Dropbox or Google Drive doesn't sync.</b> They upload everything in their folders. On many computers that includes Documents and Desktop. QuickStack warns you when the folder looks like one of theirs, but it can't spot every one: a synced SharePoint folder can have any name.</li>
+          <li>Fusion's own <b>Save</b> is stopped on those jobs too: QuickStack exports the job to your folder instead, so use Save as usual after adding toolpaths. When you close the job, choose <i>Don't Save</i>. If QuickStack can't read a design to check it, it stops the save and tells you, whatever your settings are. Export the design yourself, or stop QuickStack if you're sure it may go to the cloud. A job started while the settings can't be read isn't sent to the cloud until they can be read and say it may go there. If jobs may have to stay here and the save block isn't on, New Job doesn't start one. This only works while QuickStack is running, and it doesn't cover other files made from the job, such as drawings, setup sheets or posted code.</li>
           <li><b>Cloud folder</b>: open the folder in the Data Panel, then click <i>Use the folder open in the Data Panel</i>.</li>
+          <li><b>Add to job names</b>: goes on the end of a new job's name. With <code>Machining</code>, a job for <i>Bracket</i> is saved as <i>Bracket Machining</i>. Blank adds nothing. A file that's already saved keeps its name.</li>
         </ul>
       </div>
     </details>
@@ -757,7 +844,10 @@
           <li><b>New Job</b> and <b>New From Job</b>: <b>Part from</b>.</li>
           <li><b>Orient Part</b>: <b>Face is</b>, <b>Setups</b> (how many ops a new job starts with), <b>OP 2 offset</b> and <b>Stock mode</b>. The WCS is set on each <a href="#machine-wcs">machine</a>.</li>
           <li><b>Orient Part: OP 1 jaw clearance</b>: the least room you want between the part and the top of the flat OP 1 jaws, for example .020". Orient Part <a href="#orient-build">warns</a> when there's less, on every job. It doesn't change the stock size. 0 (to start with) warns only when the part sits down between the jaws.</li>
-          <li><b>Stacks and templates</b>: the stack and template a new job starts with in OP 1 and OP 2, the <b>Jaw cut</b> template for cutting the soft jaws, and the <b>Prep template</b> that cuts the dovetail: one from your template library, or a <code>.f3dhsm-template</code> file (<b>Choose template file…</b>). The OP 1 stack sets the machine too. OP 2's show once you set <b>Setups</b> to 2 or more, also on a job built with OP 1 only. <i>Last one I used</i> is the template from your last Build. New From Job uses the parent's stacks and its operations.</li>
+          <li id="settings-notes"><b>Workholding in setup notes</b>: Yes makes Build and <a href="#softjaws">Soft Jaws</a> write each op's stack, plate, vise or chuck and jaws in its setup's notes, with the jaws you picked for that job. A post that prints the setup notes then shows them at the top of the program. Your own notes stay below them. Don't edit QuickStack's lines: the next Build writes them again. No (to start with) takes them out at the next Build.</li>
+          <li><b>After Build: Show</b>: <i>Only the first op's stack</i> hides the other ops' workholding when Build adds stacks to a job, so you see Prep's (or OP 1's if there's no Prep), and makes that op's setup the active one, so its machine shows too. Turn the others on with the light bulb on <b>Workholding Op2</b> and so on. To see another op, make its setup active as well. <a href="#softjaws">Soft Jaws</a> does the same for OP 2's stack. What you show or hide after that stays that way. <i>Every op's stack</i> (to start with) hides nothing.</li>
+          <li><b>Soft jaw relief end mill</b>: the <b>Corner relief end mill</b> <a href="#softjaws-dialog">Soft Jaws</a> starts with on a job whose jaws haven't been cut yet.</li>
+          <li><b>Stacks and templates</b>: the stack and template a new job starts with in OP 1 and OP 2, the <b>Jaw cut</b> template for cutting the soft jaws, and the <b>Prep template</b> that cuts the dovetail: one from your template library, or a <code>.f3dhsm-template</code> file (<b>Choose template file…</b>). The OP 1 stack sets the machine too. OP 2's show once you set <b>Setups</b> to 2 or more, also on a job built with OP 1 only. <i>Last one I used</i> is the template from your last Build. Pick <b>(none)</b> to start new jobs without a template. OP 3 and up follow OP 2: the last one used, or none. New From Job uses the parent's stacks and its operations.</li>
           <li><b>Toolpaths: Generate</b>: see <a href="#toolpaths">Toolpaths</a>.</li>
           <li><b>Milling &gt; Setup buttons</b>: tick the QuickStack buttons you want in Manufacture, on the <b>Milling</b> tab, next to New Setup. They change when you click OK. Every button stays on the QUICKSTACK tab, ticked or not. This is for this computer only.</li>
         </ul>
@@ -800,6 +890,9 @@
   <tr><td>Setups need a look</td><td>The line says which setting didn't take. Set it by hand in that setup.</td></tr>
   <tr><td>Toolpaths out of date, or not generated</td><td>Right-click the setup &gt; <b>Generate</b>. See <a href="#toolpaths">Toolpaths</a>.</td></tr>
   <tr><td>A hidden "Workholding … (old N)" in the browser</td><td>The stack you swapped out. See <a href="#changing-stack">Swapping a stack</a>.</td></tr>
+  <tr><td>⚠ This folder is in OneDrive (or Dropbox, Google Drive …)</td><td>Your jobs stay out of Fusion's cloud, but that program normally uploads the folder they're exported to. If they may not leave this computer, choose another folder in <a href="#settings-jobs">Settings</a> and move the ones already there.</td></tr>
+  <tr><td>⚠ This design was NOT saved</td><td>QuickStack couldn't check whether the design has to stay on this computer, so it stopped Fusion's Save. Try again. If it keeps happening, export it yourself (File → Export, <code>.f3d</code>). Only if you're sure it may go to the cloud: stop QuickStack (Utilities → Add-Ins), then save.</td></tr>
+  <tr><td>This job was not started … cloud save block is not on</td><td>Jobs may have to stay on this computer, and QuickStack can't stop Fusion's Save from uploading them right now. Stop and Run QuickStack. If it comes back, don't start the job: Fusion may have changed in an update.</td></tr>
   <tr><td>⚠ The Fusion folder chosen for this job could not be found</td><td>The other add-in that started the job picked a folder that was deleted, or that you can't open. The job is saved in the folder the message names: move it in the Data Panel if it belongs somewhere else.</td></tr>
   <tr><td>Joint origins showing</td><td>Display Settings → Object Visibility → Joint Origins.</td></tr>
   <tr><td>No QUICKSTACK tab after starting Fusion</td><td>The add-in must be in Fusion's AddIns folder.<br>Windows: <code>%appdata%\Autodesk\Autodesk Fusion 360\API\AddIns</code><br>Mac: <code>~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns</code></td></tr>
@@ -825,7 +918,8 @@
   <tr><td>Adapter plate</td><td><code>FM_PlateMount</code>, <code>FM_WCS</code>, mounting spots <code>FM_AP_Center</code> …</td></tr>
   <tr><td>Riser</td><td><code>FM_ZP_96</code> underneath, <code>FM_ZP_Center_96</code> on top</td></tr>
   <tr><td>Vise</td><td><code>FM_ZP_96</code> (or <code>FM_Bottom</code> if it only bolts down), <code>FM_Center</code>, <code>FM_JawSeat_A1</code> / <code>A2</code>, reversed <code>FM_JawSeat_R1</code> / <code>R2</code>. With jaw 2 on a separate carrier: <code>FM_JawSeat_A1</code> and <code>FM_Slide</code></td></tr>
-  <tr><td>Jaw</td><td><code>FM_Bolt</code>, <code>FM_Grip</code>, reversed <code>FM_GripRev</code></td></tr>
+  <tr><td>Chuck</td><td><code>FM_ZP_96</code> (or <code>FM_Bottom</code>), <code>FM_Center</code> on its axis, one <code>FM_JawSeat_A1</code> on a jaw slot</td></tr>
+  <tr><td>Jaw</td><td><code>FM_Bolt</code>, <code>FM_Grip</code>, reversed <code>FM_GripRev</code>. Stepped chuck jaws add <code>FM_Grip2</code> / <code>FM_Grip3</code>, reversed <code>FM_GripRev2</code> / <code>FM_GripRev3</code></td></tr>
   <tr><td>Sliding carrier</td><td><code>FM_Bolt</code> at the jaw's screw holes (X points out of the jaw face), <code>FM_Bolt_B</code> for a second jaw position, <code>FM_Slide</code> on its bottom</td></tr>
   <tr><td>Fixture</td><td><code>FM_Mount</code>; <code>FM_ZP_96</code> or <code>FM_Bottom</code> to sit on a plate</td></tr>
 </table></div>

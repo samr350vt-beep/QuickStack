@@ -19,7 +19,8 @@ import adsk.cam
 from . import trail
 from . import names as nm
 from . import ops as qo
-from .library import (WCS_MODEL_TOP, WCS_PALLET, WCS_STOCK_TOP, WCS_STOCK_BOTTOM, WCS_MODEL_BOTTOM, OP2_WCS_DEFAULT,
+from .library import (WCS_MODEL_TOP, WCS_PALLET, WCS_PLATE_TOP, PLATE_WCS_CHOICES, WCS_LABELS, WCS_STOCK_TOP,
+                      WCS_STOCK_BOTTOM, WCS_MODEL_BOTTOM, OP2_WCS_DEFAULT,
                       OP1_OFFSET, OP2_OFFSET_DEFAULT, offset_label)
 
 
@@ -285,6 +286,34 @@ def find_setup(cam, name):
     return next((x for x in cam.setups if same_setup(x.name, name)), None) if cam else None
 
 
+def activate_op(key):
+    """Make this setup (key: prep, op1 or softjaw) the active one: Fusion shows the active setup's machine,
+    and leaves the last setup made active."""
+    try:
+        setup = find_setup(_cam(adsk.core.Application.get()),
+                           {'prep': PREP_NAME, 'softjaw': SOFTJAW_SETUP_NAME}.get(key, OP1_NAME))
+        if setup is not None and not setup.isActive:
+            setup.activate()
+    except Exception as ex:
+        trail.step('setups: {} not made active ({})'.format(key, ex))
+        clear_api_error()
+
+
+def active_axes():
+    """The active setup's X, Y and Z directions in the job, or None."""
+    try:
+        cam = _cam(adsk.core.Application.get())
+        setup = next((s for s in cam.setups if s.isActive), None) if cam else None
+        if setup is None:
+            return None
+        m = setup.workCoordinateSystem.asArray()
+        return [(m[k], m[k + 4], m[k + 8]) for k in range(3)]
+    except Exception as ex:
+        trail.step('setups: no axes for the view ({})'.format(ex))
+        clear_api_error()
+        return None
+
+
 def _setup_input(cam):
     """A milling SetupInput Fusion will accept. Fusion 2707 refuses setups.add ("Setup creation
     failed") unless the stock mode is set on the input, even though it already reads Relative box.
@@ -460,13 +489,25 @@ def _wcs(setup, origin, flip_z, notes, root=None, flip_x=False, side=None):
 
 
 PALLET_ATTR = 'wcs_pallet'      # design attribute: JSON list of setups whose WCS QuickStack put on the pallet
+PLATE_TOP_ATTR = 'wcs_plate_top'  # ... and of setups whose WCS it put on the top of the plate
 ATTACH_ATTR = 'attach_base'     # ... and of setups whose Part Attach Point QuickStack put there
 AXES_ATTR = 'wcs_axes_base'     # ... and of setups whose WCS axes (not origin) are the stack plate's
 
 
 def stack_base_origin(groups):
     """The joint origin, in the job, where a placed stack sits on the machine (the adapter or
-    zero-point plate's FM_PlateMount, else a bolted-down vise's FM_Bottom / stud), or None.
+    zero-point plate's FM_PlateMount, else a bolted-down vise's FM_Bottom / stud), or None."""
+    return _stack_origin(groups, nm.stack_base)
+
+
+def stack_plate_top(groups):
+    """The top center of a placed stack's zero-point plate (its FM_WCS; the adapter plate's when the
+    stack has no zero-point plate), or None."""
+    return _stack_origin(groups, nm.plate_top)
+
+
+def _stack_origin(groups, pick):
+    """The joint origin, in the job, that pick({role: [joint origin names]}) chooses, or None.
     groups: what workholding_occurrences returns (the setup's Workholding group, or old-style
     top-level stack pieces)."""
     from .fusion_job import ATTR
@@ -485,7 +526,7 @@ def stack_base_origin(groups):
             if a and a.value not in pieces:
                 pieces[a.value] = [jo.name for jo in occ.component.jointOrigins]
                 occ_of[a.value] = occ
-    hit = nm.stack_base(pieces)
+    hit = pick(pieces)
     if hit is None:
         return None
     role, key = hit
@@ -506,7 +547,7 @@ def _wcs_at(setup, jo, notes):
     for step in steps:
         err = step()
         if err:
-            notes.append('WCS on the pallet top: ' + err)
+            notes.append('WCS on the stack\'s plate: ' + err)
             for n, v in before.items():          # back to how it was, so the fallback is clean
                 try:
                     setup.parameters.itemByName(n).expression = v
@@ -537,6 +578,18 @@ def _remember_pallet(design, name, on, attr=PALLET_ATTR):
         design.attributes.add(ATTR, attr, json.dumps(sorted(names)))
     except Exception:
         pass
+
+
+def _wcs_on_plate(setup, choice, groups, notes, design):
+    """WCS on the stack's plate, by choice: Zero Point Top Center or Table Top Center. False, with
+    nothing changed, when the stack has no such point or Fusion won't take it."""
+    attr = {WCS_PALLET: PALLET_ATTR, WCS_PLATE_TOP: PLATE_TOP_ATTR}[choice]
+    jo = (stack_plate_top if choice == WCS_PLATE_TOP else stack_base_origin)(groups or [])
+    if jo is None or not _wcs_at(setup, jo, notes):
+        return False
+    for a in (PALLET_ATTR, PLATE_TOP_ATTR, AXES_ATTR):
+        _remember_pallet(design, setup.name, a == attr, a)
+    return True
 
 
 def _attach_at(setup, jo, notes):
@@ -571,26 +624,35 @@ def _work_offset(setup, n, notes):
         notes.append('Work offset {} not set (Fusion kept {}).'.format(offset_label(n), _current(p)))
 
 
+def op1_offset_now():
+    """The work offset the job's OP 1 setup has now (it may have been set by hand), or None."""
+    try:
+        op1 = find_setup(_cam_product(adsk.core.Application.get().activeDocument), OP1_NAME)
+        return int(_current(op1.parameters.itemByName('job_workOffset')))
+    except Exception:
+        return None
+
+
 def _place_wcs(setup, choice, groups, flip, notes, design, root=None, axes=None, part=None):
     """A new setup's WCS and Part Attach Point. Attach point: where the stack sits on the machine.
-    WCS by choice: Table Top Center (there too) or Model Top Center (the part's side toward the
-    spindle in that op); or one that jobs and settings from before 0.45 can still have: Stock Top /
-    Bottom Center (OP 1), Model Bottom Center (OP 2: the side down on the jaws). flip: OP 2 and
-    later. With a stack, the WCS axes are always its plate's. Table Top with no stack plate falls
-    back to Model Top Center. axes: (x, z) in the job for a later op whose part sits on a side
+    WCS by choice: Table Top Center (there too), Zero Point Top Center (the plate's FM_WCS) or Model Top
+    Center (the part's side toward the spindle in that op); or one that jobs and settings from before
+    0.45 can still have: Stock Top / Bottom Center (OP 1), Model Bottom Center (OP 2: the side down on
+    the jaws). flip: OP 2 and later. With a stack, the WCS axes are always its plate's. Table or Zero
+    Point Top with no stack plate falls back to Model Top Center. axes: (x, z) in the job for a later op whose part sits on a side
     (not the plain flip), used when there's no stack plate. A stack or part that isn't square to
     the job (a picked angled face) takes its WCS axes from its own faces (part: the Part
     occurrence, for that case)."""
     jo = stack_base_origin(groups) if groups else None
     if jo is not None:
         _remember_pallet(design, setup.name, _attach_at(setup, jo, notes), ATTACH_ATTR)
-    if choice == WCS_PALLET:
-        if jo is None:
-            notes.append('WCS: no stack plate found for Table Top Center; Model Top Center used.')
-        elif _wcs_at(setup, jo, notes):
-            _remember_pallet(design, setup.name, True)
+    if choice in PLATE_WCS_CHOICES:
+        if _wcs_on_plate(setup, choice, groups, notes, design):
             return
+        notes.append('WCS: {} could not be used (no stack plate with that point); Model Top Center used.'.format(
+            WCS_LABELS[choice]))
     _remember_pallet(design, setup.name, False)
+    _remember_pallet(design, setup.name, False, PLATE_TOP_ATTR)
     _remember_pallet(design, setup.name, False, AXES_ATTR)
     origin = 'stock' if choice in (WCS_STOCK_TOP, WCS_STOCK_BOTTOM) and not flip else 'model'
     side = 'bottom' if choice in (WCS_MODEL_BOTTOM, WCS_STOCK_BOTTOM) else 'top'
@@ -810,6 +872,13 @@ def _repoint_wcs(setup, groups, notes):
     if setup.name in _pallet_setups(design) and _stale(setup, 'wcs_orientation_cSys', jo):
         trail.step('setups: {} WCS moved to the new stack'.format(setup.name))
         _wcs_at(setup, jo, notes)
+    elif setup.name in _pallet_setups(design, PLATE_TOP_ATTR):
+        top = stack_plate_top(groups)
+        if top is None:
+            notes.append('WCS: the new stack has no plate top center (FM_WCS); pick the WCS yourself.')
+        elif _stale(setup, 'wcs_orientation_cSys', top, nm.is_plate_top):
+            trail.step('setups: {} WCS moved to the new plate\'s top center'.format(setup.name))
+            _wcs_at(setup, top, notes)
     elif setup.name in _pallet_setups(design, AXES_ATTR):
         # Axes are job construction axes + flips (no reference to the old plate): re-derive them
         # from the new plate, keeping the same box point side.
@@ -825,9 +894,9 @@ def _repoint_wcs(setup, groups, notes):
                 notes.append('WCS box point not put back after the stack change: {}'.format(ex))
 
 
-def _stale(setup, pname, jo):
-    """True when the parameter should move to jo: it's empty, or holds another stack's base joint
-    origin (FM_PlateMount / FM_Bottom / stud). False when it's already jo or was picked by hand."""
+def _stale(setup, pname, jo, ours=nm.is_base_point):
+    """True when the parameter should move to jo: it's empty, or holds another stack's joint origin
+    of the kind QuickStack picks (ours(name): FM_PlateMount / FM_Bottom / stud, or FM_WCS). False when it's already jo or was picked by hand."""
     p = setup.parameters.itemByName(pname)
     if p is None:
         return False
@@ -850,7 +919,7 @@ def _stale(setup, pname, jo):
         name = ''
     if not name:
         return True                               # the old pick is gone
-    if 'jointorigin' not in e.objectType.lower() or not nm.is_base_point(name):
+    if 'jointorigin' not in e.objectType.lower() or not ours(name):
         return False                              # picked by hand
     return True
 
@@ -866,8 +935,9 @@ def _solid_stock(setup, bodies, notes):
         notes.append('Stock body not attached (Stock > pick the stock body): ' + err)
 
 
-def _box_stock(setup, notes):
-    """Relative box with zero offsets: exactly the model's box (the raw block for Prep)."""
+def _box_stock(setup, notes, top=0.0):
+    """Relative box around the model with no offsets: the raw block for Prep. top: extra on top that Prep
+    faces off (dovetail fixtures)."""
     try:
         if setup.stockMode != adsk.cam.SetupStockModes.RelativeBoxStock:
             setup.stockMode = adsk.cam.SetupStockModes.RelativeBoxStock
@@ -882,8 +952,9 @@ def _box_stock(setup, notes):
             notes.append('Stock offset parameter {} not found; set Prep stock offsets to 0.'.format(pname))
             continue
         try:
-            if abs(p.value.value) > 1e-9:
-                p.expression = '0 mm'
+            want = top if pname.endswith('Top') else 0.0
+            if abs(p.value.value - want) > 1e-9:
+                p.expression = '{:.4f} mm'.format(want * 10)
         except Exception as ex:
             notes.append('{}: {}'.format(pname, ex))
 
@@ -1075,12 +1146,14 @@ def later_op(n, fixtures=None, machine_url=None, soft=False, kept=False, wcs=OP2
 
 def build_setups(app, part, stock, fixtures, dovetail, machine_url='', prep_fixtures=None,
                  prep_machine_url=None, op1_kept=False, prep_kept=False, op1_wcs=WCS_MODEL_TOP,
-                 later=(), op_count=None):
+                 later=(), op_count=None, op1_offset=OP1_OFFSET, op1_offset_changed=False,
+                 prep_facing=0.0, prep_zero=None):
     """Create or update Prep (dovetail jobs), OP 1, and OP 2 .. OP n (`later`, from later_op).
     Returns {name: notes}. op1_wcs: the OP 1 WCS choice (defaults.op1_wcs); each later op has the job's
-    WCS choice (library.WCS_*). Work offsets: OP 1 is G54; a later op gets its offset when it's
+    WCS choice (library.WCS_*). Each setup gets its work offset when it's
     made or when Orient's choice changed, and so does its WCS. Setups past op_count are left alone (they may have
-    toolpaths), with a note."""
+    toolpaths), with a note. prep_facing: raw stock over the dovetail for Prep to face off. prep_zero:
+    (WCS choice, work offset) for a new Prep setup, or None for the block's own bottom center."""
     trail.step('setups: opening Manufacture')
     cam = _cam(app)
     if cam is None:
@@ -1111,8 +1184,12 @@ def build_setups(app, part, stock, fixtures, dovetail, machine_url='', prep_fixt
         prep_new = created
         if prep_new:
             trail.step('setups: Prep stock and WCS')
-            _box_stock(prep, notes)
-            _wcs(prep, 'model', True, notes, root)
+            _box_stock(prep, notes, prep_facing)
+            if prep_zero and prep_fixtures:
+                _place_wcs(prep, prep_zero[0], prep_fixtures, True, notes, design, root)
+                _work_offset(prep, prep_zero[1], notes)
+            else:
+                _wcs(prep, 'model', True, notes, root)
         else:
             trail.step('setups: Prep stock and WCS kept as they are')
         if created and had_op1:
@@ -1161,7 +1238,8 @@ def build_setups(app, part, stock, fixtures, dovetail, machine_url='', prep_fixt
     if op1_new:
         trail.step('setups: OP 1 WCS')
         _place_wcs(op1, op1_wcs, fixtures, False, notes, design)
-        _work_offset(op1, OP1_OFFSET, notes)
+    if op1_new or op1_offset_changed:
+        _work_offset(op1, op1_offset, notes)
     trail.step('setups: OP 1 machine')
     _assign_machine(op1, machine, notes)
     if op1_new:
@@ -1511,6 +1589,8 @@ def name_programs(design, only=None):
     from . import workorder as W
     from .fusion_job import _job_name
     from .newfrom import key_for
+    from .names import without_ending
+    from .fusion_register import load_config
     cam = _cam_product(design.parentDocument)
     wo = design.attributes.itemByName('QuickStack', 'work_order')
     done = design.attributes.itemByName('QuickStack', 'programs')
@@ -1518,7 +1598,7 @@ def name_programs(design, only=None):
         last = json.loads(done.value)
     except (AttributeError, ValueError):
         last = {}
-    part, notes, numbers = _job_name(design), [], []
+    part, notes, numbers = without_ending(_job_name(design), load_config().get('job_ending')), [], []
     for setup in (cam.setups if cam else []):
         slot = key_for(setup.name)
         if slot not in W.PROGRAM_DIGIT or (only and slot != only):
@@ -1547,12 +1627,132 @@ def name_programs(design, only=None):
     return notes + ([warn] if warn else [])
 
 
-def build_softjaw_setup(design):
+def write_workholding(design, lib, stacks):
+    """Each setup's workholding in its notes (setup_notes.py). stacks: {slot: the stack as this job uses it,
+    or None}; a setup whose slot isn't in it is left alone. Turned off in Settings: QuickStack's lines are
+    taken out again. Returns notes for the message."""
+    import json
+    from . import defaults as qd
+    from . import setup_notes as N
+    from .newfrom import key_for
+    from .fusion_register import load_config
+    on = qd.setup_notes(load_config())
+    done = design.attributes.itemByName('QuickStack', 'setup_notes')
+    try:
+        last = json.loads(done.value)
+    except (AttributeError, TypeError, ValueError):
+        last = {}
+    if not on and not last:
+        return []
+    cam, out = _cam_product(design.parentDocument), []
+    for setup in (cam.setups if cam else []):
+        slot = key_for(setup.name)
+        if slot not in stacks:
+            continue
+        want = N.lines(lib, stacks[slot]) if on else []
+        try:
+            new = N.merge(setup.notes or '', want, last.get(slot))
+            if new is not None:
+                setup.notes = new
+                if (setup.notes or '').split() != new.split():
+                    raise RuntimeError('Fusion kept ' + repr(setup.notes))
+            last[slot] = want
+        except Exception as ex:
+            clear_api_error(cam)
+            trail.step('setups: {} notes not set ({})'.format(setup.name, ex))
+            out.append('⚠ {}: the workholding in its setup notes was not updated. Check the notes before you '
+                       'post.'.format(setup.name))
+    design.attributes.add('QuickStack', 'setup_notes', json.dumps({k: v for k, v in last.items() if v}))
+    return out
+
+
+# On the job while the OP2 Softjaws setup Build made still has uncut jaws: no toolpaths until they're cut.
+JAWS_WAITING = 'softjaw_waiting'
+
+
+def _uses_stack(setup, group):
+    """True when all of this setup's models are pieces of that stack (not of one that was swapped out)."""
+    try:
+        paths = ['+' + m.assemblyContext.fullPathName + '+' for m in setup.models]
+        return bool(paths) and all('+' + group.name + '+' in p for p in paths)
+    except Exception:
+        return False
+
+
+def softjaw_setup_after_build(design, soft, zero=None):
+    """Build's part of the OP2 Softjaws setup. soft: OP 2 is on soft jaws, so the setup is made now, without
+    toolpaths; Soft Jaws adds those once there's a pocket. One still waiting for its jaws to be cut, with no
+    toolpaths in it, follows a change of stack: made again, or taken out when OP 2 isn't on soft jaws any more.
+    Returns notes, or None when there's no new setup."""
+    from . import fusion_stack, fusion_templates as ft
+    cam = _cam(adsk.core.Application.get())
+    kept = find_setup(cam, ft.SOFTJAW_SETUP)
+    if kept is not None:
+        waiting = design.attributes.itemByName('QuickStack', JAWS_WAITING)
+        group = fusion_stack._group(design, create=False, key='op2')
+        if waiting is None or kept.allOperations.count or (soft and _uses_stack(kept, group)):
+            return None
+        trail.step('softjaw setup: OP 2 changed before its jaws were cut, taking the empty setup out')
+        kept.deleteMe()
+        waiting.deleteMe()
+    if not soft:
+        return None
+    was = next((s for s in cam.setups if s.isActive), None)
+    notes = build_softjaw_setup(design, zero, cut=False)
+    if was is not None:
+        was.activate()
+    return notes
+
+
+def _softjaw_toolpaths(cam, setup, design, notes):
+    """The Jaw cut template (or the parent job's operations) in the OP2 Softjaws setup."""
+    from . import fusion_templates as ft
+    url = None if ft.apply_captured(setup, design, 'softjaw', notes) else ft.job_choices(design).get('softjaw')
+    if url == ft.PARENT:
+        url = None
+    if url:
+        # Not generated here: generating this setup's toolpaths inside Soft Jaws has crashed
+        # Fusion twice. With Settings > Defaults > Toolpaths on Yes, after the dialog closes.
+        if ft.apply(cam, setup, url, False, notes):
+            gen = ft.generate_on()
+            notes.append(ft.added_note(ft.SOFTJAW_SETUP, gen))
+            if gen:
+                ft.queue_generate(ft.SOFTJAW_SETUP)
+
+
+def _jaws_now_cut(design):
+    """The setup Build made has its pocket now: add its toolpaths once the dialog has closed (changing a setup
+    that's already there inside a command has crashed Fusion). Returns notes."""
+    from . import fusion_templates as ft
+    if not ft.job_choices(design).get('softjaw') and ft.captured_for(design, 'softjaw')[0] is None:
+        return []
+
+    def fill():
+        app = adsk.core.Application.get()
+        notes = []
+        try:
+            cam = _cam(app)
+            setup = find_setup(cam, ft.SOFTJAW_SETUP)
+            if setup is not None and not setup.allOperations.count:
+                _softjaw_toolpaths(cam, setup, design, notes)
+        except Exception as ex:
+            clear_api_error()
+            notes.append('OP2 Softjaws: toolpaths not added ({}).'.format(ex))
+        if notes:
+            app.userInterface.messageBox('\n'.join(notes), 'QuickStack Soft Jaws')
+    queue_call(fill)
+    return ['toolpaths are added after you close this message.']
+
+
+def build_softjaw_setup(design, zero=None, cut=True):
     """Create the OP2 Softjaws setup (after OP 2 in the list) for cutting the jaws: model = the
-    cut soft jaws, stock = their box, WCS = model box top center, fixtures = the rest of the
+    cut soft jaws, stock = their box, WCS = model box top center, or with `zero` (WCS choice, work
+    offset; library.softjaw_zero) the same point on the plate and offset as OP 1, fixtures = the rest of the
     OP 2 stack, machine = OP 2's, toolpaths from the template picked in New Job. An existing
-    one is left as it is, except that toolpaths it never had are generated (not while an old OP 2
-    stack is still in the job: the setup may be on its jaws). Returns notes."""
+    one is left as it is (Build's, made before the jaws were cut, gets its toolpaths now), except that
+    toolpaths it never had are generated (not while an old OP 2
+    stack is still in the job: the setup may be on its jaws). cut: the jaws have their
+    pocket; without it no toolpaths are added. Returns notes."""
     from . import fusion_stack, fusion_templates as ft
     from .fusion_register import load_config
     app = adsk.core.Application.get()
@@ -1561,6 +1761,14 @@ def build_softjaw_setup(design):
     if cam is None:
         return ['OP2 Softjaws: could not open Manufacture.']
     kept = find_setup(cam, ft.SOFTJAW_SETUP)
+    waiting = design.attributes.itemByName('QuickStack', JAWS_WAITING)
+    if kept is not None and waiting is not None:
+        if not cut:
+            return []
+        if _uses_stack(kept, fusion_stack._group(design, create=False, key='op2')):
+            waiting.deleteMe()
+            if not kept.allOperations.count:
+                return _jaws_now_cut(design)
     if kept is not None:
         if fusion_stack.has_retired(design, 'op2'):
             # Its model may still be the old, hidden jaws: toolpaths on those look fine and are wrong.
@@ -1580,8 +1788,11 @@ def build_softjaw_setup(design):
         occ = native.createForAssemblyContext(group)
         a = native.attributes.itemByName(fusion_stack.ATTR, fusion_stack.ROLE_ATTR)
         (jaws if a and a.value.startswith('jaw') else rest).append(occ)
+    shown = group.isLightBulbOn
+    group.isLightBulbOn = True                       # in a hidden stack no jaw counts as visible
     jaw_bodies = [b for o in jaws for b in _bodies(o) if b.isVisible]
     if not jaw_bodies:
+        group.isLightBulbOn = shown
         return ['OP2 Softjaws: no soft jaw bodies found in the OP 2 stack.']
     trail.step('softjaw setup: creating with {} jaw bodies'.format(len(jaw_bodies)))
     inp = _setup_input(cam)
@@ -1592,6 +1803,8 @@ def build_softjaw_setup(design):
     except Exception as ex:
         clear_api_error(cam)
         raise RuntimeError('Fusion would not create the {} setup ({}).'.format(ft.SOFTJAW_SETUP, ex))
+    finally:
+        group.isLightBulbOn = shown
     # Left at the end of the list on purpose: OP 2's stock is "from preceding setup", so a setup
     # placed right above OP 2 would become OP 2's stock (and moving it there crashed Fusion).
     op2 = find_setup(cam, OP2_NAME)
@@ -1600,7 +1813,17 @@ def build_softjaw_setup(design):
     # The OP 2 stack sits turned over in the job (like OP 2 itself), so the jaw tops face world
     # -Z: same WCS as OP 2, which lands on the jaw top center with Z toward the spindle.
     # X opposite to OP 1's, as the jaws sit on the machine for cutting.
-    _wcs(setup, 'model', True, notes, design.rootComponent, flip_x=True)
+    stack = fusion_stack.workholding_occurrences(design, 'op2')
+    base = stack_base_origin(stack)
+    if base is not None:
+        _remember_pallet(design, setup.name, _attach_at(setup, base, notes), ATTACH_ATTR)
+    if zero and _wcs_on_plate(setup, zero[0], stack, notes, design):
+        _work_offset(setup, zero[1], notes)
+    else:
+        if zero:
+            notes.append('WCS: OP 1\'s zero could not be used, so it\'s on the top center of the jaws. '
+                         'Pick its work offset yourself.')
+        _wcs(setup, 'model', True, notes, design.rootComponent, flip_x=True)
     if rest:
         trail.step('softjaw setup: fixtures')
         _fixtures(setup, rest, notes)
@@ -1610,16 +1833,9 @@ def build_softjaw_setup(design):
                 _assign_machine(setup, op2.machine, notes)
         except Exception:
             pass
-    url = None if ft.apply_captured(setup, design, 'softjaw', notes) else ft.job_choices(design).get('softjaw')
-    if url == ft.PARENT:
-        url = None
-    if url:
-        # Not generated here: generating this setup's toolpaths inside Soft Jaws has crashed
-        # Fusion twice. With Settings > Defaults > Toolpaths on Yes, after the dialog closes.
-        if ft.apply(cam, setup, url, False, notes):
-            gen = ft.generate_on()
-            notes.append(ft.added_note(ft.SOFTJAW_SETUP, gen))
-            if gen:
-                ft.queue_generate(ft.SOFTJAW_SETUP)
+    if cut:
+        _softjaw_toolpaths(cam, setup, design, notes)
+    else:
+        design.attributes.add('QuickStack', JAWS_WAITING, '1')
     trail.step('softjaw setup: done')
     return notes

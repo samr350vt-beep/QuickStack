@@ -40,7 +40,7 @@ def step(msg):
     LAST[0] = msg
     try:
         with open(PATH, 'a', encoding='utf-8') as f:
-            f.write('{}  {}\n'.format(datetime.datetime.now().isoformat(timespec='seconds'), msg))
+            f.write('{}  {}\n'.format(datetime.datetime.now().isoformat(timespec='milliseconds'), msg))
             f.flush()
             os.fsync(f.fileno())
     except Exception:

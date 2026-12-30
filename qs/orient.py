@@ -307,6 +307,19 @@ def size_dovetail(stock_w, grip, ratio=None, clamp=None):
     return Dovetail(stock_w, depth, width, (stock_w - width) / 2.0, warnings)
 
 
+def chuck_problem(plan):
+    """Why a centering chuck can't hold this stock, or None. Its jaws all close to one distance from
+    the axis, so the stock has to be round and stand on end. A picked solid only has its box to go by."""
+    shape = getattr(plan, 'shape', 'box')
+    if shape == 'cyl' and plan.axis == AXIS_Z:
+        return None
+    if shape == 'cyl':
+        return 'This bar is lying down; a chuck holds it standing. Set the bar to Standing on Z.'
+    if shape == 'solid' and abs(plan.size[0] - plan.size[1]) < 1e-3:
+        return None
+    return 'A chuck needs round stock standing on end. Set the stock to a cylinder, Standing on Z.'
+
+
 def check_flat_clamp(stock_w, clamp):
     """Raise ValueError if flat jaws can't close on stock_w."""
     if clamp and not (clamp[0] - 1e-9 <= stock_w <= clamp[1] + 1e-9):
@@ -352,38 +365,60 @@ def plan_fixed_box(part_lo, part_hi, size, top):
     return StockShape(tuple(size), (-dims[0] / 2.0, -dims[1] / 2.0, bottom), top, bottom)
 
 
+ROUND_TOL = 0.002   # cm: how closely the part's surface points follow its curves
+
+
+def bar_needed(points, part_lo, part_hi, axis, tol=ROUND_TOL):
+    """Smallest bar diameter around the part, centred on its box, from points on its surface in the
+    same axes as the extents. A round part needs its own diameter, not the diagonal of its box.
+    None when the points don't match the extents: use the diagonal then, which always fits."""
+    a, b = (1, 2) if axis == AXIS_X else (0, 1)
+    if not points:
+        return None
+    for i in (a, b):
+        if abs(min(p[i] for p in points) - part_lo[i]) > 3 * tol or abs(max(p[i] for p in points) - part_hi[i]) > 3 * tol:
+            return None
+    ca, cb = (part_lo[a] + part_hi[a]) / 2.0, (part_lo[b] + part_hi[b]) / 2.0
+    da, db = part_hi[a] - part_lo[a], part_hi[b] - part_lo[b]
+    reach = 2.0 * max(math.hypot(p[a] - ca, p[b] - cb) for p in points)
+    if reach <= max(da, db) + 1e-3:
+        return max(da, db)                       # round: exactly its diameter
+    return min(reach + 2 * tol, math.hypot(da, db))
+
+
 FIXED_KEYS = {MODE_FIX_BOX: ('fx', 'fy', 'fz'), MODE_FIX_CYL: ('cdia', 'clen')}
 
 
-def fixed_start(part_lo, part_hi, mode, axis=AXIS_X, top=0.0, under=0.0, round_to=0.0):
+def fixed_start(part_lo, part_hi, mode, axis=AXIS_X, top=0.0, under=0.0, round_to=0.0, need_d=None):
     """Starting sizes for Fixed size box / cylinder: the part's outer size rounded up to round_to.
 
     Box: {'fx', 'fy', 'fz'}; Z also holds `top` (stock on top) and `under` (what must be below the
     part, e.g. the dovetail depth), so the start always fits. Cylinder: {'cdia', 'clen'}, the bar
-    that just holds the part (standing: plus `top`). Other modes: {}."""
+    that just holds the part (standing: plus `top`); need_d from bar_needed. Other modes: {}."""
     dims = [part_hi[i] - part_lo[i] for i in range(3)]
     r = lambda v: _round_up(v, round_to)
     if mode == MODE_FIX_BOX:
         return {'fx': r(dims[0]), 'fy': r(dims[1]), 'fz': r(dims[2] + top + under)}
     if mode == MODE_FIX_CYL:
         if axis == AXIS_X:
-            return {'cdia': r(math.hypot(dims[1], dims[2])), 'clen': r(dims[0])}
-        return {'cdia': r(math.hypot(dims[0], dims[1])), 'clen': r(dims[2] + top)}
+            return {'cdia': r(need_d or math.hypot(dims[1], dims[2])), 'clen': r(dims[0])}
+        return {'cdia': r(need_d or math.hypot(dims[0], dims[1])), 'clen': r(dims[2] + top)}
     return {}
 
 
 def plan_cylinder(part_lo, part_hi, axis, radial=0.0, ends=0.0, top=0.0, bottom=0.0, round_to=0.0,
-                  diameter=None, length=None):
+                  diameter=None, length=None, need_d=None):
     """Round bar around the part. Relative when diameter/length are None, fixed when given.
 
     axis X: bar lying along X across the jaws; ends = stock past each end of the part.
-    axis Z: bar standing up; top/bottom = stock above and below the part."""
+    axis Z: bar standing up; top/bottom = stock above and below the part.
+    need_d: the bar the part needs (bar_needed); without it, the diagonal of its box."""
     dims = [part_hi[i] - part_lo[i] for i in range(3)]
     if axis == AXIS_X:
-        need_d = math.hypot(dims[1], dims[2])
+        need_d = need_d or math.hypot(dims[1], dims[2])
         need_l = dims[0]
     else:
-        need_d = math.hypot(dims[0], dims[1])
+        need_d = need_d or math.hypot(dims[0], dims[1])
         need_l = dims[2]
     if diameter is None:
         diameter = _round_up(need_d + 2 * radial, round_to)

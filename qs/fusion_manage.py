@@ -172,9 +172,12 @@ class _Controller(object):
         lines.append('Workholding: ' + name(st['fixture']))
         j = st.get('jaws')
         if j:
+            labels = nm.seat_labels((self.lib.item(st['fixture']) or {}).get('kind'))
             lines.append('Jaws: {} · position {} · {}{}'.format(
-                name(j['urn']), j['position'], nm.SEAT_LABELS.get(j.get('seat'), j.get('seat')),
+                name(j['urn']), j['position'], labels.get(j.get('seat'), j.get('seat')),
                 ' · reversed' if j.get('reversed') else ''))
+            if j.get('count'):
+                lines.append('Number of jaws: {}'.format(j['count']))
         off = st.get('offsets') or {}
         if any(abs(off.get(k, 0)) > 1e-9 for k in ('x_cm', 'y_cm', 'z_cm', 'rot_deg')):
             lines.append('Offsets: X {} Y {} Z {} rot {}°'.format(

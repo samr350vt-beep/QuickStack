@@ -176,6 +176,29 @@ class StockModeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             o.plan_cylinder(self.LO, self.HI, o.AXIS_Z, diameter=4.0, length=2.0)   # diagonal 4.47
 
+    def test_bar_for_a_round_part_is_its_diameter(self):
+        ring = lambda r, z: [(r * math.cos(math.radians(a)), r * math.sin(math.radians(a)), z) for a in range(0, 360, 3)]
+        lo, hi = (-3.75, -3.75, 0), (3.75, 3.75, 7)
+        d = o.bar_needed(ring(3.75, 0) + ring(2.5, 7), lo, hi, o.AXIS_Z)            # stepped, 75 mm at the largest
+        self.assertAlmostEqual(d, 7.5)
+        p = o.plan_cylinder(lo, hi, o.AXIS_Z, top=0.0508, bottom=0.635, round_to=0.3175, need_d=d)
+        self.assertAlmostEqual(p.diameter, 7.62)                                   # 3", not 4.25"
+        self.assertAlmostEqual(o.fixed_start(lo, hi, o.MODE_FIX_CYL, o.AXIS_Z, round_to=0.3175, need_d=d)['cdia'], 7.62)
+        o.plan_cylinder(lo, hi, o.AXIS_Z, diameter=7.5, length=7, need_d=d)         # its own size fits
+        with self.assertRaises(ValueError):
+            o.plan_cylinder(lo, hi, o.AXIS_Z, diameter=7.4, length=7, need_d=d)
+        # Lying along X, the same part's outline is its 75 x 70 side: corners count again.
+        self.assertGreater(o.bar_needed([(x, y, z) for x, y, z in ring(3.75, 0) + ring(3.75, 7)], lo, hi, o.AXIS_X), 10.2)
+
+    def test_bar_for_other_shapes_always_holds_them(self):
+        box = [(x, y, z) for x in (0, 4) for y in (0, 2) for z in (0, 1)]
+        self.assertAlmostEqual(o.bar_needed(box, (0, 0, 0), (4, 2, 1), o.AXIS_Z), 20 ** 0.5)      # corners
+        hexa = [(4 * math.cos(math.radians(a)), 4 * math.sin(math.radians(a)), z) for a in range(0, 360, 60) for z in (0, 1)]
+        h = 4 * math.sin(math.radians(60))
+        self.assertAlmostEqual(o.bar_needed(hexa, (-4, -h, 0), (4, h, 1), o.AXIS_Z), 8.0)         # across corners
+        for bad in ([], [(0, 0, 0), (1, 1, 1)]):                                   # not measured: diagonal is used
+            self.assertIsNone(o.bar_needed(bad, (0, 0, 0), (4, 2, 1), o.AXIS_Z))
+
     def test_fixed_start_box_rounds_up_and_fits(self):
         lo, hi = (0, 0, 0), (7.62 + 0.05, 5.08 - 0.3, 2.0)          # 3.02" x 1.88" x .787"
         s = o.fixed_start(lo, hi, o.MODE_FIX_BOX, top=0.127, round_to=0.635)   # .050 top, 1/4" step

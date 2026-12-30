@@ -5,10 +5,13 @@ they only set what a new job starts with. 'generate' is the exception: not a dia
 whether toolpaths that have never been generated are generated after Build (every job).
 'milling_buttons' isn't one either: it's which QuickStack buttons show in Milling > Setup. Nor is
 'op1_clear_cm': the least room Orient Part wants between the part and the OP 1 jaws before it warns.
+'relief_tool_cm': the Corner relief end mill Soft Jaws starts with, until a job has its own.
+'setup_notes': whether Build and Soft Jaws write the workholding in each setup's notes (every job).
+'show_first_op': whether Build shows only the first op's workholding when it adds stacks (every job).
 """
 
-from .library import (OP1_WCS_DEFAULT, OP2_WCS_DEFAULT, OP2_OFFSET_DEFAULT, clean_wcs, machine_wcs,
-                      op2_wcs, op2_offset)
+from .library import (OP1_OFFSET, OP1_WCS_DEFAULT, OP2_WCS_DEFAULT, OP2_OFFSET_DEFAULT, WCS_PLATE_TOP, clean_wcs,
+                      machine_op1_offset, machine_wcs, op1_offset, op2_wcs, op2_offset)
 from . import ops as qo
 from .ops import default_offset
 from .orient import MODE_LABELS, MODE_REL_BOX
@@ -23,6 +26,9 @@ STOCK_MODES = tuple(k for k, _ in MODE_LABELS)
 GEN_NO, GEN_YES = 'no', 'yes'
 GENERATE = (GEN_NO, GEN_YES)
 GENERATE_LABELS = ((GEN_NO, "No, I'll click Generate"), (GEN_YES, 'Yes, after Build'))
+# The workholding in each setup's notes, for a post that prints them (setup_notes.py).
+NOTES_LABELS = ((GEN_NO, 'No'), (GEN_YES, 'Yes'))
+SHOW_LABELS = ((GEN_NO, "Every op's stack"), (GEN_YES, "Only the first op's stack"))
 # QuickStack buttons that can also show in Manufacture > Milling > Setup, in the order they show.
 MILLING_JOB = (('QuickStack_NewJob', 'New Job'), ('QuickStack_NewFromJob', 'New From Job'),
                ('QuickStack_Orient', 'Orient Part'), ('QuickStack_AdjustStock', 'Adjust Stock'),
@@ -54,8 +60,9 @@ SETUPS = tuple(range(1, qo.MAX_OPS + 1))                      # how many ops a n
 # saved are opened with (start_value): keep them.
 BUILT_IN = {'part_from': PART_FILE, 'newfrom_part_from': PART_FILE, 'face_is': FACE_DOWN,
             'setups': qo.NEW_JOB_OPS,
-            'op2_offset': OP2_OFFSET_DEFAULT, 'stock_mode': MODE_REL_BOX, 'generate': GEN_NO,
-            'op1_clear_cm': 0.0,
+            'op2_offset': OP2_OFFSET_DEFAULT, 'stock_mode': MODE_REL_BOX, 'generate': GEN_NO, 'setup_notes': GEN_NO,
+            'show_first_op': GEN_NO,
+            'op1_clear_cm': 0.0, 'relief_tool_cm': 0.15875,
             'milling_buttons': MILLING_BUILT_IN, 'op1_stack': '', 'op2_stack': '',
             'prep_from': PREP_FILE, 'op1_template': TPL_LAST, 'op2_template': TPL_LAST, 'softjaw_template': TPL_LAST}
 
@@ -92,7 +99,10 @@ def get(cfg):
         'op2_offset': op2_offset(d.get('op2_offset')),
         'stock_mode': _pick(d.get('stock_mode'), STOCK_MODES, BUILT_IN['stock_mode']),
         'generate': _pick(d.get('generate'), GENERATE, BUILT_IN['generate']),
+        'setup_notes': _pick(d.get('setup_notes'), GENERATE, BUILT_IN['setup_notes']),
+        'show_first_op': _pick(d.get('show_first_op'), GENERATE, BUILT_IN['show_first_op']),
         'op1_clear_cm': _length(d.get('op1_clear_cm'), BUILT_IN['op1_clear_cm']),
+        'relief_tool_cm': _length(d.get('relief_tool_cm'), 0.0) or BUILT_IN['relief_tool_cm'],
         'milling_buttons': _milling(d.get('milling_buttons')),
     })
 
@@ -100,6 +110,14 @@ def get(cfg):
 def generate(cfg):
     """True when toolpaths that have never been generated are generated after the dialog closes."""
     return get(cfg)['generate'] == GEN_YES
+
+
+def setup_notes(cfg):
+    return get(cfg)['setup_notes'] == GEN_YES
+
+
+def show_first_op(cfg):
+    return get(cfg)['show_first_op'] == GEN_YES
 
 
 def _saved_wcs(cfg, key):
@@ -141,6 +159,42 @@ def start_value(key, rec, built, cfg):
     return get(cfg)[key]
 
 
+def op1_offset_start(rec, built, machine):
+    """The work offset Orient Part's OP 1 starts at: the job's saved one; G54 for a job built before
+    it was saved; otherwise the machine's."""
+    v = (rec or {}).get('op1_offset')
+    if v is not None:
+        return op1_offset(v)
+    return OP1_OFFSET if built else machine_op1_offset(machine)
+
+
+def op_not_built(n, rec):
+    """True for an op a built job doesn't have yet (past its saved Setups count): its saved offset was
+    only filled in, never used. Jobs from before OP 1's offset was saved are left alone."""
+    try:
+        return (rec or {}).get('op1_offset') is not None and n > int(rec['op_count'])
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def later_base(op1, machine, op_machine):
+    """The OP 1 offset a later op counts up from. Its stack can be on another machine than OP 1's (OP 1
+    on the rotary, OP 2 on the table): then it's that machine's OP 1 offset, not this job's (op1)."""
+    if op_machine and op_machine.get('id') != (machine or {}).get('id'):
+        return machine_op1_offset(op_machine)
+    return op1_offset(op1)
+
+
+def later_offset_start(n, rec, built, cfg, op1):
+    """What OP n's (n >= 2) work offset starts at, with OP 1 on offset `op1` (see later_base): the job's saved one,
+    else its usual one, moved up when OP 1 doesn't start at G54 so they don't land on the same one
+    (OP 1 on G55: OP 2 G56, OP 3 G57 ...)."""
+    start = op_start(n, 'offset', rec, built, cfg)
+    if built or (rec or {}).get('op{}_offset'.format(n)) is not None:
+        return start
+    return max(start, default_offset(op1_offset(op1) + n - 1))
+
+
 def op_start(n, field, rec, built, cfg, machine=None):
     """What Orient Part's OP n 'wcs' or 'offset' starts at: the job's saved choice; else the WCS of
     the machine its stack is on, and the op's own work offset (OP 2's from Settings, OP 3 G56,
@@ -152,6 +206,17 @@ def op_start(n, field, rec, built, cfg, machine=None):
         return start_value('op2_offset', rec, built, cfg)
     v = (rec or {}).get('op{}_offset'.format(n))
     return op2_offset(v) if v is not None else default_offset(n)
+
+
+def prep_zero(machine, prep_machine, offset, cfg):
+    """(WCS choice, work offset) for a new Prep setup, or None for the block's own bottom center (as
+    before 0.44.3). Only for shops that zero on the plate: Prep then uses the plate it sits on, with OP 1's
+    offset, or on another machine that machine's OP 1 offset."""
+    prep_machine = prep_machine or machine
+    if op1_wcs(prep_machine, cfg) != WCS_PLATE_TOP:
+        return None
+    same = (prep_machine or {}).get('id') == (machine or {}).get('id')
+    return WCS_PLATE_TOP, offset if same else machine_op1_offset(prep_machine)
 
 
 def wcs_is_the_jobs(n, rec, built):
@@ -181,13 +246,14 @@ def stack_start(key, rec, built, cfg):
 def template_start(key, choices, rec, built, cfg):
     """The template Orient Part starts with for a setup ('op1', 'softjaw', 'op2' ...): the job's saved
     choice (`choices`; none counts too once the job is built with that op); otherwise the Settings
-    default, which may be the one used in the last Build (cfg['templates'])."""
+    default, which may be the one used in the last Build (cfg['templates']). OP 3 and up have no default of
+    their own: they start with the last one used only when OP 2 does, and otherwise with none."""
     saved = (choices or {}).get(key)
     if saved or (saved == TPL_NONE and built and _op_is_set_up(qo.number(key) or 2, rec, built)):
         return saved
-    want = get(cfg).get(TPL_KEYS.get(key), TPL_LAST)
+    want = get(cfg)[TPL_KEYS.get(key, 'op2_template')]
     if want != TPL_LAST:
-        return want
+        return want if key in TPL_KEYS else TPL_NONE
     last = ((cfg or {}).get('templates') or {}).get(key)
     return last if last and last != TPL_PARENT else TPL_NONE
 

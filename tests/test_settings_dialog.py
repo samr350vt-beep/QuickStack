@@ -28,6 +28,9 @@ class Inputs(object):
     def addBoolValueInput(self, id_, name, box, icon, value):
         return self._add(id_, name, value=value)
 
+    def addStringValueInput(self, id_, name, value):
+        return self._add(id_, name, value=value)
+
     def addValueInput(self, id_, name, units, value):
         return self._add(id_, name, value=value)
 
@@ -92,9 +95,23 @@ class SettingsDialog(FusionStandIn):
         cfg = {'defaults': {'part_from': 'here', 'newfrom_part_from': 'panel', 'face_is': 'up',
                             'op2_offset': 4, 'generate': 'yes', 'op1_clear_cm': 0.1, 'milling_buttons': ['QuickStack_Help']}}
         want = D.get(cfg)
+        cfg['job_ending'] = 'Machining'
         self.open(cfg).execute()
         self.assertEqual(self.saved[-1]['defaults'], want)
+        self.assertEqual(self.saved[-1]['job_ending'], 'Machining')
         self.assertEqual(self.refreshes(), [])
+
+    def test_a_synced_local_folder_is_pointed_out(self):
+        cfg = {'local_jobs': True, 'local_folder': 'C:/Users/Pat/OneDrive - Shop/Jobs'}
+        ctl = self.open(cfg)
+        note = ctl.inputs.itemById('local_note')
+        self.assertIn('OneDrive', note.text)
+        ctl.changed(types.SimpleNamespace(id='local_jobs', value=False))
+        self.assertNotIn('OneDrive', note.text)
+        self.assertNotIn('⚠', self.open_note('C:/Jobs'))
+
+    def open_note(self, folder):
+        return self.open({'local_jobs': True, 'local_folder': folder}).inputs.itemById('local_note').text
 
     def test_ticking_a_button_saves_it_and_refreshes_the_toolbar(self):
         ctl = self.open({})
@@ -151,6 +168,7 @@ class OrientStacks(FusionStandIn):
         got = []
         items = types.SimpleNamespace(clear=lambda: None, add=lambda text, sel: got.append(text) if sel else None)
         ctl.inputs = types.SimpleNamespace(itemById=lambda _id: types.SimpleNamespace(listItems=items))
+        ctl._start_jaws = lambda key: None
         ctl._load_stacks()
         self.assertEqual(len(got), 1)
         return got[0]

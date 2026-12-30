@@ -74,6 +74,21 @@ class ConfigFileTests(unittest.TestCase):
         self.assertEqual(go({C.UNREADABLE: True}, job_in_cloud=True), C.BLOCKED)
         self.assertEqual(go({C.UNREADABLE: True, 'local_jobs': True, 'local_folder': 'x'}), C.LOCAL)
 
+    def test_folders_another_program_uploads(self):
+        for path, by in ((r'C:\Users\Pat\OneDrive - Shop, Inc\Documents\Jobs', 'OneDrive'),
+                         (r'C:\Users\Pat\OneDrive', 'OneDrive'), (r'D:\Dropbox (Shop)\Jobs', 'Dropbox'),
+                         (r'G:\My Drive\Jobs', 'Google Drive'), ('/Users/pat/Box/Jobs', 'Box'),
+                         ('/Users/pat/Library/CloudStorage/Other/Jobs', 'a cloud folder'),
+                         ('/Users/pat/Library/CloudStorage/OneDrive-Shop/Jobs', 'OneDrive'),
+                         ('/Users/pat/Library/Mobile Documents/com~apple~CloudDocs/Jobs', 'iCloud'),
+                         (r'C:\QuickStack Jobs', None), (r'\\server\Jobs\Toolbox', None), ('', None), (None, None)):
+            self.assertEqual(C.synced_by(path, {}), by, path)
+        env = {'OneDriveCommercial': 'E:\\Synced\\'}
+        self.assertEqual(C.synced_by(r'e:\synced\Jobs', env), 'OneDrive')
+        self.assertIsNone(C.synced_by(r'E:\Synced Not', env))
+        self.assertIn('OneDrive', C.synced_warning('C:/OneDrive/Jobs', {}))
+        self.assertEqual(C.synced_warning('C:/Jobs', {}), '')
+
     def test_someone_elses_settings_are_not_used(self):
         self.write(self.old, {'local_jobs': True, 'prep_generate': True,
                               'local_folder': 'C:/Users/Someone Else/OneDrive - Shop/Jobs',

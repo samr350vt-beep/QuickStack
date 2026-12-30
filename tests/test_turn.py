@@ -19,6 +19,7 @@ class TurnReachesTheStack(offline.StandIn):
         c._last_extents = ((0, 0, 0), (7, 4, 1.5))
         c._later = lambda: [(2, 'op2')]
         c._op_pose, c._op_x_dir = lambda k: job.qo.POSE_TOP, lambda k: None
+        c._op_value, c._op_shift = (lambda k, suffix: 0.0), (lambda k: None)
         c._extra_stack = lambda k: offline.VISE_STACK if k == 'op2' else None
         c.inputs = mock.MagicMock()
         c.inputs.itemById.return_value.selectedItem.name = job.qo.turn_label(turn)

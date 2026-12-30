@@ -8,6 +8,7 @@ are timeline features, so the positions stick (moving occurrences directly did n
 import adsk.core
 import adsk.fusion
 
+from . import moves
 from . import names as nm
 from . import ops as qo
 from . import xform as X
@@ -75,6 +76,36 @@ def _group(design, create=True, key='op1'):
     return occ
 
 
+def show_first(design, new):
+    """Of the stacks just added (their op keys), leave only the first op's showing: Prep's if the job has one, else
+    OP 1's. If the first op's stack was there already and is hidden, someone is working on another op: leave it.
+    Returns the first op's key when the job was switched to it, else None."""
+    groups = {k: _group(design, create=False, key=k) for k in GROUP_NAMES}
+    groups = {k: g for k, g in groups.items() if g is not None}
+    first = 'prep' if 'prep' in groups else 'op1'
+    if first not in groups or not new:
+        return None
+    if first in new:
+        for k, g in groups.items():
+            g.isLightBulbOn = k == first
+    elif groups[first].isLightBulbOn:
+        for k in new:
+            if k in groups:
+                groups[k].isLightBulbOn = False
+    else:
+        return None
+    return first
+
+
+def show_op(design, key, only=False):
+    """Show this op's stack (a Build may have hidden it: jaws that don't show aren't taken into a setup).
+    only: hide the other ops' stacks."""
+    for k in GROUP_NAMES:
+        g = _group(design, create=False, key=k)
+        if g is not None and (k == key or only):
+            g.isLightBulbOn = k == key
+
+
 def has_retired(design, key):
     """True while an old stack of this setup, taken out of use by retire_stack, is still in the job."""
     for occ in design.rootComponent.occurrences:
@@ -100,7 +131,10 @@ def remove_stack(design, key=None):
     keys = KEYS if key is None else (key,)
     trail.step('stack: removing {}'.format(', '.join(keys)))
     root = design.rootComponent
+    from . import fusion_move
     for k in keys:
+        if fusion_move._joint_of(design, k) is not None:
+            fusion_move._drop(design, k)
         for j in list(root.joints):
             if _belongs(j.name, JOINT, k):
                 j.deleteMe()
@@ -286,10 +320,16 @@ def _insert_local(design, group, df, urn, label):
             label, first, ex))
 
 
-def _insert(design, urn, role, label, key='op1', copy=False):
+def _insert(design, urn, role, label, key='op1', copy=False, like=None):
+    """like: a piece of this stack from the same file. It's used again instead of reading the file again."""
     trail.step('stack {}: inserting {} ({})'.format(key, role, label))
     from .fusion_job import stays_local
     group = _group(design, key=key)
+    if like is not None:
+        native = group.component.occurrences.addExistingComponent(like.component, adsk.core.Matrix3D.create())
+        native.attributes.add(ATTR, ROLE_ATTR, role)
+        native.attributes.add(ATTR, URN_ATTR, urn)
+        return native.createForAssemblyContext(group)
     from . import fusion_fixcache as fc
     df = None
     if not fc.offline():
@@ -324,6 +364,21 @@ def _target(design, role, world, key='op1'):
     return jo
 
 
+def _inside(occ):
+    """[(name, where it sits inside occ)] for every component in occ, at any level."""
+    home, out, todo = X.inv(_m4(occ.transform2)), [], list(occ.childOccurrences)
+    while todo:
+        o = todo.pop(0)
+        out.append((o.name, X.mul(home, _m4(o.transform2))))
+        todo.extend(o.childOccurrences)
+    return out
+
+
+def _left_behind(before, after):
+    """Names of the components that did not move along with the piece they are in."""
+    return [name for (name, a), (_, b) in zip(before, after) if not X.close(a, b, 1e-3)]
+
+
 def _joint(design, role, occ, fm_name, target, want, key='op1'):
     """Rigid joint occ.fm_name -> target, trying flip/angle until occ lands at `want`."""
     trail.step('stack: jointing {} on {}'.format(role, fm_name))
@@ -334,6 +389,7 @@ def _joint(design, role, occ, fm_name, target, want, key='op1'):
     if native is None:
         raise RuntimeError('{} has no joint origin {}.'.format(occ.name, fm_name))
     one = native.createForAssemblyContext(occ)
+    inside = _inside(occ)
     _unground(occ)
     tried = []
     for flip in (False, True):
@@ -351,6 +407,12 @@ def _joint(design, role, occ, fm_name, target, want, key='op1'):
             got = _m4(occ.transform2)
             if X.close(got, want, 1e-3):
                 joint.name = _jname(key, role)
+                left = _left_behind(inside, _inside(occ))
+                if left:
+                    raise RuntimeError(
+                        '{} is not in place: {} stayed behind when it moved.\nOpen the fixture\'s file, '
+                        'right-click each one in the browser and choose Ground to Parent, then save it and '
+                        'Build again.'.format(occ.component.name, ', '.join(left)))
                 return
             tried.append('flip={} angle={} [{}]'.format(flip, ang, _health(joint)))
             joint.deleteMe()
@@ -363,6 +425,37 @@ def _joint(design, role, occ, fm_name, target, want, key='op1'):
     raise RuntimeError('{}: no joint setting put it in place.\n  '.format(role) + '\n  '.join(tried[:4]))
 
 
+def _put(design, key, px, want):
+    """Ground each piece where it belongs. px: {role: occurrence, in the job}; want: {role: 4x4}. The joints that
+    let parameters move them come after (fusion_move)."""
+    inside = {role: _inside(px[role]) for role in want}
+    # All of them free before any is moved: freeing one (the stock) can make Fusion forget the moves of the others
+    # that aren't captured yet, and put them back at their file origin.
+    for role in want:
+        _unground(px[role])
+    for role, m4 in want.items():
+        m = adsk.core.Matrix3D.create()
+        m.setWithArray([v for row in m4 for v in row])
+        occ = px[role]                                # root-context proxy: its transform is in job space
+        occ.transform2 = m
+        try:
+            occ.isGrounded = True
+        except Exception:
+            pass
+    _capture(design)
+    check = _check_moved([px[r] for r in want], list(want.values()))
+    trail.step('stack {}: pieces in place; check: {}'.format(key, check))
+    if check != 'ok':
+        raise RuntimeError('the pieces did not stay put ({})'.format(check))
+    for role in want:
+        left = _left_behind(inside[role], _inside(px[role]))
+        if left:
+            raise RuntimeError(
+                '{} is not in place: {} stayed behind when it moved.\nOpen the fixture\'s file, right-click each '
+                'one in the browser and choose Ground to Parent, then save it and Build again.'.format(
+                    px[role].component.name, ', '.join(left)))
+
+
 def place_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None, preview=False):
     """Insert and position the stack. Returns a short summary; raises on failure.
     preview: no Stock to joint (Show in 3D); fixtures are copied, and a marker shows where the
@@ -372,7 +465,7 @@ def place_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None, pre
         raise RuntimeError('The stack\'s vise/fixture is no longer in the library.')
     plate = lib.item(stack['plate']['urn']) if stack.get('plate') else None
     jaw = lib.item(stack['jaws']['urn']) if stack.get('jaws') else None
-    if holder['kind'] == nm.VISE and jaw is None:
+    if holder['kind'] in nm.JAWED and jaw is None:
         raise RuntimeError('The stack\'s jaws are no longer in the library.')
 
     riser = lib.item(stack['riser']['urn']) if stack.get('riser') else None
@@ -384,13 +477,16 @@ def place_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None, pre
 
     remove_stack(design, key)
     _COPY_CACHE.clear()          # copies always come from the current library files
-    occs = {}
+    occs, first = {}, {}
     soft = jaw is not None and jaw.get('kind') == nm.SOFT_JAW
 
     def ins(urn, role, label):
         # Soft jaws always come in as copies (bodies in their own base feature), so Soft Jaws can
         # re-cut the same body in place; linked jaws can't be, and replacing them breaks setups.
-        return _insert(design, urn, role, label, key, copy=preview or (soft and role.startswith('jaw')))
+        own = soft and role.startswith('jaw')          # each soft jaw is cut on its own
+        occ = _insert(design, urn, role, label, key, copy=preview or own, like=None if own else first.get(urn))
+        first.setdefault(urn, occ)
+        return occ
     if adapter:
         occs['adapter'] = ins(adapter['urn'], 'adapter', adapter['name'])
     if plate:
@@ -400,16 +496,15 @@ def place_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None, pre
         if stack.get('plate2'):
             occs['riser_b'] = ins(riser['urn'], 'riser_b', riser['name'])
     occs['holder'] = ins(holder['urn'], 'holder', holder['name'])
-    if holder['kind'] == nm.VISE:
-        occs['jaw1'] = ins(jaw['urn'], 'jaw1', jaw['name'])
-        occs['jaw2'] = ins(jaw['urn'], 'jaw2', jaw['name'])
+    jaw_roles = nm.jaw_roles(holder, stack)
+    for role in jaw_roles:
+        occs[role] = ins(jaw['urn'], role, jaw['name'])
     carriage = lib.item(holder.get('carriage')) if holder.get('carriage') else None
-    if carriage is not None and holder['kind'] == nm.VISE:
-        movers = ('1', '2') if holder.get('centering', True) else ('2',)
-        for n in movers:
-            occs['carriage' + n] = ins(carriage['urn'], 'carriage' + n, carriage['name'])
-            if stack.get('plate2'):
-                occs['carriage' + n + '_b'] = ins(carriage['urn'], 'carriage' + n + '_b', carriage['name'])
+    car_roles = nm.carriage_roles(holder, stack) if carriage is not None else []
+    for role in car_roles:
+        occs[role] = ins(carriage['urn'], role, carriage['name'])
+        if stack.get('plate2'):
+            occs[role + '_b'] = ins(carriage['urn'], role + '_b', carriage['name'])
     if stack.get('plate2'):
         occs['holder_b'] = ins(holder['urn'], 'holder_b', holder['name'])
         occs['jaw1_b'] = ins(jaw['urn'], 'jaw1_b', jaw['name'])
@@ -423,28 +518,16 @@ def place_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None, pre
     if held is not None:
         res = X.place_held(res, held)     # Prep / OP 2: around the block or part where it already is
 
-    for role in ('adapter', 'plate', 'riser', 'holder', 'jaw1', 'jaw2', 'carriage1', 'carriage2',
-                 'riser_b', 'holder_b', 'jaw1_b', 'jaw2_b', 'carriage1_b', 'carriage2_b'):
-        if role not in occs:
-            continue
-        fm_name, world = res['targets'][role]
-        if fm_name is None:                       # holder with no plate: ground it as inserted
-            occs[role].isGrounded = True
-            continue
-        _joint(design, role, occs[role], fm_name, _target(design, role, world, key), res['occ'][role], key)
-
-    if held is not None:
-        return res
+    want = {role: res['occ'][role] for role in occs}
+    if held is None and not preview:                   # OP 1: the stock, with the part in it
+        occs['stock'], want['stock'] = _top_occ(design, STOCK_NAME), res['occ']['stock']
+    _put(design, key, occs, want)
     if preview:
         jo = _target(design, 'stock', res['targets']['stock'][1])   # marker: stock bottom centre
         try:
             jo.name = 'Stock bottom center'
         except Exception:
             pass
-        return res
-    stock = _top_occ(design, STOCK_NAME)
-    _, world = res['targets']['stock']
-    _joint(design, 'stock', stock, nm.STOCK, _target(design, 'stock', world), res['occ']['stock'])
     return res
 
 
@@ -456,23 +539,15 @@ def shift_stack(design, key, delta):
     group = _group(design, create=False, key=key)
     if group is None:
         return False
-    root = design.rootComponent
     trail.step('stack: moving {} with the part'.format(key))
     # Where each piece is NOW, read while its joint still holds it there: once the joints are gone
     # Fusion puts a piece back where it was inserted (its file origin), which scattered the stack.
     pieces = [n.createForAssemblyContext(group) for n in list(group.component.occurrences)]
     now = [_m4(o.transform2) for o in pieces]
-    for j in list(root.joints):
-        if _belongs(j.name, JOINT, key):
-            j.deleteMe()
-    for jo in list(root.jointOrigins):
-        if _belongs(jo.name, TARGET, key):
-            jo.deleteMe()
-    for sk in list(root.sketches):
-        if _belongs(sk.name, TARGET, key):
-            sk.deleteMe()
-    for occ, cur in zip(pieces, now):                 # root-context proxies: Fusion only moves these
+    _drop_links(design, key)
+    for occ in pieces:                                # all free before any moves (see _put)
         _unground(occ)
+    for occ, cur in zip(pieces, now):                 # root-context proxies: Fusion only moves these
         m = adsk.core.Matrix3D.create()
         m.setWithArray([v for row in X.mul(delta, cur) for v in row])
         occ.transform2 = m
@@ -527,8 +602,9 @@ def pieces_match(design, lib, stack, key):
     holder = lib.item(stack.get('fixture')) or {}
     one = lambda part: (stack.get(part) or {}).get('urn')
     want = {'holder': stack.get('fixture'), 'adapter': one('adapter'), 'plate': one('plate'), 'riser': one('riser'),
-            'riser_b': one('riser'), 'jaw1': one('jaws'), 'jaw2': one('jaws'),
-            'carriage1': holder.get('carriage'), 'carriage2': holder.get('carriage')}
+            'riser_b': one('riser')}
+    want.update({role: holder.get('carriage') for role in nm.carriage_roles(holder, stack)})
+    want.update({role: one('jaws') for role in nm.jaw_roles(holder, stack)})
     for native in group.component.occurrences:
         a = native.attributes.itemByName(ATTR, ROLE_ATTR)
         have = _placed_urn(native)
@@ -557,11 +633,9 @@ def placed_pieces(design, lib, stack, key='op1'):
             occs[a.value] = native
     want_roles = {'holder'} | ({'plate'} if plate else set()) | ({'riser'} if riser else set()) \
         | ({'adapter'} if adapter else set())
-    if holder['kind'] == nm.VISE:
-        want_roles |= {'jaw1', 'jaw2'}
-        carriage = lib.item(holder.get('carriage')) if holder.get('carriage') else None
-        if carriage is not None:
-            want_roles |= {'carriage' + n for n in (('1', '2') if holder.get('centering', True) else ('2',))}
+    want_roles |= set(nm.jaw_roles(holder, stack))
+    if lib.item(holder.get('carriage')) is not None:
+        want_roles |= set(nm.carriage_roles(holder, stack))
     if set(occs) != want_roles:
         trail.step('stack {}: pieces differ ({} vs {}), rebuilding'.format(key, sorted(occs), sorted(want_roles)))
         return None
@@ -572,10 +646,9 @@ def placed_pieces(design, lib, stack, key='op1'):
     return occs
 
 
-def reposition_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None):
-    """Move an already placed stack's pieces to where place_stack would put them for this
-    opening, keeping the very same occurrences and bodies (so setups using them stay valid).
-    Returns the layout, or None when the placed stack doesn't match (then rebuild instead)."""
+def _layout_placed(design, lib, stack, stock_w, drop, key, held):
+    """(layout, {role: piece}, {role: piece in the job}) for the stack already in the job, moving nothing.
+    None when the placed stack doesn't match."""
     occs = placed_pieces(design, lib, stack, key)
     if occs is None:
         return None
@@ -591,48 +664,86 @@ def reposition_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None
                          stock_w, drop, frames_of(px['riser']) if riser else None,
                          frames_of(px['carriage2']) if 'carriage2' in px else None,
                          frames_of(px['adapter']) if adapter else None)
-    if held is not None:
-        res = X.place_held(res, held)
+    return (X.place_held(res, held) if held is not None else res), occs, px
+
+
+def held_turn(design, lib, stack, stock_w, key, held):
+    """3x3 turn of a placed Prep / later stack's machine axes into the job's, or None (two vises)."""
+    got = _layout_placed(design, lib, stack, stock_w, 0.0, key, held)
+    return [row[:3] for row in got[0]['base'][:3]] if got else None
+
+
+def jaw_slides(design, lib, stack, stock_w, key):
+    """How each jaw and carrier of the placed stack slides on its vise or chuck, for fusion_move:
+    {'w': cm, 'soft': bool, 'slides': {role: (joint origin, start, per cm of opening, degrees)}}. None when the
+    opening alone doesn't place them (no jaws, two vises, or a fixed jaw, where the stock moves too)."""
+    holder = lib.item(stack.get('fixture')) or {}
+    jaw = lib.item((stack.get('jaws') or {}).get('urn'))
+    if jaw is None or stack.get('plate2') or (holder.get('kind') == nm.VISE and not holder.get('centering', True)):
+        return None
+    try:
+        a, b = [_layout_placed(design, lib, stack, stock_w + more, 0.0, key, None) for more in (0.0, 1.0)]
+        if a is None or b is None:
+            return None
+        center = frames_of(a[2]['holder'])
+        center = center[nm.find(list(center), nm.CENTER)]
+        def rel(res, role):                            # from where the piece ends up: its target leaves out Reversed
+            fm = res['targets'][role][0]
+            own = frames_of(a[2][role])
+            return X.mul(X.inv(X.mul(res['occ']['holder'], center)),
+                         X.mul(res['occ'][role], own[nm.find(list(own), fm)]))
+        slides = {}
+        for role in a[1]:
+            if role.startswith(('jaw', 'carriage')):
+                slides[role] = (a[0]['targets'][role][0],) + moves.slide(rel(a[0], role), rel(b[0], role), stock_w)
+        return {'w': stock_w, 'soft': jaw.get('kind') == nm.SOFT_JAW, 'slides': slides}
+    except Exception as ex:
+        trail.step('parameters: {} jaws can\'t slide on a joint ({})'.format(key, ex))
+        return None
+
+
+def reposition_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None):
+    """Move an already placed stack's pieces to where place_stack would put them for this
+    opening, keeping the very same occurrences and bodies (so setups using them stay valid).
+    Returns the layout, or None when the placed stack doesn't match (then rebuild instead)."""
+    got = _layout_placed(design, lib, stack, stock_w, drop, key, held)
+    if got is None:
+        return None
+    res, occs, px = got
+    from . import fusion_move
+    if held is None:
+        stock = _top_occ(design, STOCK_NAME)
+        if stock is not None and 'stock' in res['occ'] and fusion_move.set_op1_jaws(
+                design, px, res['occ'], jaw_slides(design, lib, stack, stock_w, key)):
+            _unground(stock)
+            m = adsk.core.Matrix3D.create()
+            m.setWithArray([v for row in res['occ']['stock'] for v in row])
+            stock.transform2 = m
+            stock.isGrounded = True
+            _capture(design)
+            if _check_moved([stock], [res['occ']['stock']]) == 'ok':
+                return res
+    elif fusion_move.hinged(design, key):
+        if fusion_move.adjust(design, key, {r: res['occ'][r] for r in occs}, [row[:3] for row in res['base'][:3]],
+                              stack.get('shift'), jaw_slides(design, lib, stack, stock_w, key)):
+            return res
+        fusion_move.release(design, key)
     trail.step('stack {}: moving the placed pieces (no rebuild)'.format(key))
-    root = design.rootComponent
-    for j in list(root.joints):
-        if _belongs(j.name, JOINT, key):
-            j.deleteMe()
-    for jo in list(root.jointOrigins):
-        if _belongs(jo.name, TARGET, key):
-            jo.deleteMe()
-    for sk in list(root.sketches):
-        if _belongs(sk.name, TARGET, key):
-            sk.deleteMe()
+    _drop_links(design, key)
     if held is None:
         # OP 1: the stock rides in these jaws; its joint was just removed with the others.
         stock = _top_occ(design, STOCK_NAME)
         if stock is not None and 'stock' in res['occ']:
             occs['stock'] = stock
             px['stock'] = stock                       # already a root occurrence
-    for role, native in occs.items():
-        m = adsk.core.Matrix3D.create()
-        m.setWithArray([v for row in res['occ'][role] for v in row])
-        occ = px[role]                                # root-context proxy: its transform is in job space
-        _unground(occ)
-        occ.transform2 = m
-        try:
-            occ.isGrounded = True
-        except Exception:
-            pass
-    _capture(design)
-    roles = list(occs)
-    check = _check_moved([px[r] for r in roles], [res['occ'][r] for r in roles])
-    trail.step('stack {}: pieces moved; check: {}'.format(key, check))
-    if check != 'ok':
-        raise RuntimeError('the moved pieces did not stay put ({})'.format(check))
+    _put(design, key, px, {role: res['occ'][role] for role in occs})
     return res
 
 
 def _drop_links(design, key):
     """Remove a setup's stack joints and target origins/sketches (op1's include the stock joint)."""
     root = design.rootComponent
-    for j in list(root.joints):
+    for j in list(root.allJoints):            # Fusion files the jaws' joints under the Workholding group
         if _belongs(j.name, JOINT, key):
             j.deleteMe()
     for jo in list(root.jointOrigins):
@@ -648,6 +759,8 @@ def retire_stack(design, key):
     (Fusion often ignores requests to clear a setup's fixtures), and a setup pointing at deleted
     bodies takes Fusion down. The group is renamed '(old)', hidden and unlinked; it can be
     deleted by hand once the setups use the new stack. Returns True when something was retired."""
+    from . import fusion_move
+    fusion_move.release(design, key)
     group = _group(design, create=False, key=key)
     done = False
     # Keep every piece exactly where it is: once its joints are gone Fusion would put it back at

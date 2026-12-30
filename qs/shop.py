@@ -21,7 +21,8 @@ MISSING = '_shop_missing'               # ditto: no copy of the shop file at all
 MARKS = (OWN, NOTE, MISSING)
 
 DEFAULT_KEYS = ('part_from', 'newfrom_part_from', 'face_is', 'setups', 'op2_offset', 'stock_mode',
-                'op1_clear_cm', 'generate', 'op1_stack', 'op2_stack', 'prep_from', 'op1_template', 'op2_template', 'softjaw_template')
+                'op1_clear_cm', 'relief_tool_cm', 'generate', 'setup_notes', 'show_first_op',
+                'op1_stack', 'op2_stack', 'prep_from', 'op1_template', 'op2_template', 'softjaw_template')
 
 
 def is_local_asset(url):

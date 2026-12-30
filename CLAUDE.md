@@ -136,6 +136,8 @@ version; `origin` is the user's fork.
   angled face) use 'Z axis & X axis' with flat faces whose normals run along them
   (`fusion_setup._orient_faces`), as you would pick by hand, or a straight edge along it: an edge
   as a WCS axis points from its start vertex to its end vertex, Flip reverses it (checked in Fusion).
+- To cancel a save in `documentSaving`, set `args.isOperationCancelled`. The help text names
+  `isSaveCanceled`, which doesn't exist: setting it does nothing (`fusion_saveguard`).
 - Setups are found by name ignoring case and spaces (`fusion_setup.find_setup`): QuickStack names
   them 'OP 1' / 'OP 2' since 0.41, older jobs have 'Op 1' / 'Op 2'.
 - Startup log: `$TMPDIR/QuickStack_startup.log`. Step log for New Job / Orient (last step before a

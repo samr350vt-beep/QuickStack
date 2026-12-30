@@ -81,5 +81,18 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(text.count('Carrier 1 and Jaw 1'), 2)
 
 
+class Touching(unittest.TestCase):
+    def test_faces_that_only_touch(self):
+        # 8" Haas chuck: a 7 x 2 mm key side against its slot, which looks like a chunk when turned 30 deg
+        self.assertEqual(F.classify((0.35, 0.61, 0.2), 1e-7)[0], F.CLASH)
+        self.assertTrue(F.touching(1e-7, 2 * 0.7 * 0.2))
+
+    def test_real_overlaps_still_count(self):
+        for a, b, c in ((6.0, 3.0, 0.04), (0.7, 0.2, 0.002), (12.5, 4.69, 3.18)):   # down to 0.02 mm deep
+            self.assertFalse(F.touching(a * b * c, 2 * (a * b + b * c + a * c)))
+        self.assertFalse(F.touching(0.3486, 9.6))                                   # a bolt's thread
+        self.assertFalse(F.touching(0.0, 0.0))
+
+
 if __name__ == '__main__':
     unittest.main()

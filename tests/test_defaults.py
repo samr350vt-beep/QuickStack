@@ -9,6 +9,10 @@ from qs import orient as om
 
 
 class Defaults(unittest.TestCase):
+    def test_relief_end_mill(self):
+        size = lambda v: D.get({'defaults': {'relief_tool_cm': v}})['relief_tool_cm']
+        self.assertEqual((size(0.635), size(0), size(None), size('x')), (0.635, 0.15875, 0.15875, 0.15875))
+
     def test_no_settings_gives_built_in(self):
         self.assertEqual(D.get({}), D.BUILT_IN)
         self.assertEqual(D.get(None), D.BUILT_IN)
@@ -19,10 +23,10 @@ class Defaults(unittest.TestCase):
     def test_saved_choices_read_back(self):
         cfg = {'defaults': {'part_from': 'here', 'newfrom_part_from': 'panel', 'face_is': 'up',
                             'setups': 2,
-                            'op2_offset': 4, 'stock_mode': om.MODE_FIX_CYL, 'generate': 'yes',
+                            'op2_offset': 4, 'stock_mode': om.MODE_FIX_CYL, 'generate': 'yes', 'setup_notes': 'yes', 'show_first_op': 'yes',
                             'milling_buttons': ['QuickStack_SoftJaws'], 'op1_stack': 's1', 'op2_stack': 's2',
                             'prep_from': 'lib-url', 'op1_template': 'u1', 'op2_template': '', 'softjaw_template': 'last',
-                            'op1_clear_cm': 0.0508}}
+                            'op1_clear_cm': 0.0508, 'relief_tool_cm': 0.635}}
         self.assertEqual(D.get(cfg), cfg['defaults'])
 
     def test_new_from_job_part_from(self):
@@ -185,7 +189,7 @@ class TemplateStarts(unittest.TestCase):
         return D.template_start(key, choices, rec, built, self.CFG if cfg is None else cfg)
 
     def test_new_job(self):
-        self.assertEqual([self.start(k) for k in ('op1', 'op2', 'softjaw', 'op3')], ['def1', '', 'defj', 'last3'])
+        self.assertEqual([self.start(k) for k in ('op1', 'op2', 'softjaw', 'op3')], ['def1', '', 'defj', ''])
 
     def test_last_one_used_until_a_default_is_chosen(self):
         cfg = {'templates': self.CFG['templates']}
@@ -236,6 +240,25 @@ class LaterOpStarts(unittest.TestCase):
         self.assertEqual(D.op_start(3, 'offset', rec, True, self.CFG), 4)
         self.assertEqual(D.op_start(3, 'wcs', rec, True, self.CFG), L.WCS_PALLET)
         self.assertEqual(D.op_start(3, 'offset', {'op3_offset': 1}, True, self.CFG), 2)   # G54 is OP 1's
+
+
+class LaterOpTemplates(unittest.TestCase):
+    """OP 3 and up have no template setting of their own, so they follow OP 2's."""
+    LAST = {'templates': {'op1': 'a', 'op2': 'b', 'op3': 'c', 'softjaw': 's'}}
+
+    def start(self, key, **defaults):
+        return D.template_start(key, {}, {}, False, dict(self.LAST, defaults=defaults))
+
+    def test_last_used_unless_changed(self):
+        self.assertEqual([self.start(k) for k in ('op1', 'op2', 'op3', 'softjaw')], ['a', 'b', 'c', 's'])
+
+    def test_none_means_none_everywhere(self):
+        off = dict(op1_template='', op2_template='', softjaw_template='')
+        self.assertEqual([self.start(k, **off) for k in ('op1', 'op2', 'op3', 'softjaw')], [''] * 4)
+
+    def test_op3_does_not_take_op2s_own_template(self):
+        self.assertEqual((self.start('op2', op2_template='x'), self.start('op3', op2_template='x')), ('x', ''))
+
 
 if __name__ == '__main__':
     unittest.main()

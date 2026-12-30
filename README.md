@@ -13,11 +13,11 @@ Choose which buttons show there in Settings > Defaults > Milling > Setup buttons
 |---|---|
 | Rig | Click through a plate / vise / jaw / fixture to create its FM_ joint origins (no STEP needed) |
 | Register | Adds the open plate / vise / jaw / fixture design to the library |
-| Machine | A machine: its zero point plates, stock sizing rule, Fusion machine, and where new OP 1 and OP 2 setups put the WCS (Table Top Center or Model Top Center) |
+| Machine | A machine: its zero point plates, stock sizing rule, Fusion machine, and where new OP 1 and OP 2 setups put the WCS (Table Top Center, Zero Point Top Center or Model Top Center), OP 1's work offset, and whether soft jaw cutting uses the same zero |
 | Stack | A named stack of fixtures for a machine (plate, position, rotation, vise, jaws, where the stock sits), optionally with a second vise on the same plate holding one long stock. After saving it can show the stack in 3D, or Check fit: build it at the smallest and largest opening and list parts that run into each other |
 | New Job | Pick a STEP (or a design): new Z-up design, part copied in, opens Orient. Or work in the open design itself, no copy |
 | New From Job | Start a new part from a programmed job (open, or an .f3d on your computer): same machine, stacks and stock settings, and the parent's operations in each new setup (not generated), with a list of what to re-pick. The parent is never changed |
-| Orient Part | Orient the part, pick the machine, stacks and templates, size the stock, Build. Creates/updates the Prep (dovetail stacks) and OP 1 setups, plus OP 2 … OP 6 as set by **Setups** (a new job starts with 1, or the number in Settings), and saves. Each later op: its stack, which side of the part sits down (OP 1 top down = the usual flip, a side or end, or a face you pick, angled ones too; X along edge, Turn 0/90/180/270°), WCS (Table Top Center or Model Top Center) and work offset (OP 2 G55, OP 3 G56 …; OP 1 is G54). Lowering Setups never deletes a setup. Each setup's Template sits right under its stack. Dovetail jaws can also grip flat stock on their dovetail edge (OP 1 grip; no Prep) |
+| Orient Part | Orient the part, pick the machine, stacks and templates, size the stock, Build. Creates/updates the Prep (dovetail stacks) and OP 1 setups, plus OP 2 … OP 6 as set by **Setups** (a new job starts with 1, or the number in Settings), and saves. Each later op: its stack, which side of the part sits down (OP 1 top down = the usual flip, a side or end, or a face you pick, angled ones too; X along edge, Turn 0/90/180/270°), WCS (Table Top Center, Zero Point Top Center or Model Top Center) and work offset (OP 1 starts at the machine's, G54 unless changed; OP 2 and later on the next ones up). Every op can also shift what it holds in X, Y and Z (**Adjust position**), which Build also makes as parameters (`OP1_X`, `OP2_Z` ...) to move it later in Change Parameters, and use its stack's jaws another way for that job only (which jaws, position, reversed, step, number of jaws). Lowering Setups never deletes a setup. Each setup's Template sits right under its stack. Dovetail jaws can also grip flat stock on their dovetail edge (OP 1 grip; no Prep) |
 | Adjust Stock | Change the stock size or stacks of an oriented job without touching its orientation; stock is resized in place when its shape doesn't change |
 | Soft Jaws | Cut OP 2's soft jaw blanks (OP 2 sitting OP 1 top down): zero-clearance pocket from the part, relief corners for the chosen end mill |
 | Post | Post the job's setups into its work order folder: POSTED G-CODE by machine, CAMPLETE by op, tool lists in SETUP SHEETS. Won't post a setup with out-of-date toolpaths |
@@ -38,7 +38,7 @@ Keep jobs local wins over both.
 | Adapter plate | `FM_PlateMount` (bottom, on the pallet), `FM_WCS` (top centre), mounting spots `FM_AP_<position>` where a vise, fixture or zero-point plate bolts on |
 | Riser | stud `FM_ZP_<pattern>` underneath, receivers `FM_ZP_<position>_<pattern>` on top (sits between plate and vise) |
 | Vise | `FM_Center`, `FM_JawSeat_<pos>1/2` (X toward centre), optional `FM_BaseTop`, stud `FM_ZP_<pattern>` or `FM_Bottom` (bolts down only) |
-| Chuck | `FM_Center`, one `FM_JawSeat_A1`, stud; jaw counts entered at register (chucks can be registered, but chuck stacks can't be built yet) |
+| Chuck | `FM_Center`, one `FM_JawSeat_A1`, stud; jaw counts entered at register. The jaws are spaced evenly about `FM_Center` and close on the bar's diameter |
 | Hard jaw | `FM_Bolt` (matches the seat), `FM_Grip` (where the part sits), optional `FM_GripRev`, `FM_Grip2/3` |
 | Soft jaw | `FM_Bolt`, `FM_Grip` (the jaw gap is set per job in Orient Part) |
 | Fixture | `FM_Mount` (bottom centre of the stock), stud (or `FM_Bottom`) if it goes on a plate or adapter plate |
@@ -58,6 +58,10 @@ the same travel, never closer than where the jaws touch (`qs/reach.py`).
 Jaws match a vise by **jaw type** text (only letters and digits count, case ignored). Jaws can be *flat* or
 *5th Axis dovetail* (.080 deep, 75% of stock width, .250 min flats): dovetail stock is modeled
 and seats on the jaw tops at the shoulders.
+
+A *fixture* can hold the stock by a small 60° dovetail with a pin slot (Register > *Holds the stock by a
+dovetail*; sizes per fixture, `qs/dovetail.py`). In OP 1 it gets its own Prep: the block upside down in a
+vise with the facing, dovetail and slot modeled. Prep's toolpaths aren't filled in for these.
 
 ## Prep toolpaths
 Prep's *Template* (Orient Part, default in Settings > Defaults > Stacks and templates) is a template of the shop's prep ops, from Fusion's template library or a `.f3dhsm-template` file. On

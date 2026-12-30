@@ -125,7 +125,21 @@ def _safe_build(where):
         adsk.core.Application.get().userInterface.messageBox(
             'QuickStack failed to start:\n' + traceback.format_exc())
         return
+    _start_save_guard()
     _check_install_folder()
+
+
+def _start_save_guard():
+    """Keep Fusion's own Save from uploading jobs that stay on this computer. Says so if it can't."""
+    try:
+        from qs import fusion_saveguard
+        fusion_saveguard.start()
+        _log('save guard on')
+    except Exception:
+        _log('save guard failed:\n' + traceback.format_exc())
+        adsk.core.Application.get().userInterface.messageBox(
+            'QuickStack could not turn on the cloud save block. If a job must stay on this computer, don\'t use '
+            'Fusion\'s Save on it: use File > Export instead.', 'QuickStack')
 
 
 def _check_install_folder():
@@ -172,6 +186,11 @@ def run(context):
 
 
 def stop(context):
+    try:
+        from qs import fusion_saveguard
+        fusion_saveguard.stop()
+    except Exception:
+        pass
     try:
         from qs import fusion_hublib, fusion_fixcache, fusion_preview, fusion_setup
         fusion_hublib.stop()

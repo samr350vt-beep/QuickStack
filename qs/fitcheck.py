@@ -14,8 +14,16 @@ ERRORS = (SINKS, CLASH)
 THIN_CM = 0.2            # a slab no thicker than 2 mm ...
 THIN_RATIO = 0.25        # ... and under a quarter of its next-smallest side
 ROUND = 0.15             # a tube: two sides within 15% of each other ...
+TOUCH_CM = 0.001         # under 0.01 mm of real thickness: two faces that only touch
 HOLLOW = 0.5             # ... and filling under half its box (the KSC3 bolts fill 23%, its screw 14%)
 BOLT_MAX_CM = 6.0        # ... and no longer than 60 mm: bigger is a part, whatever its shape
+
+
+def touching(volume, area):
+    """True for a sliver between two faces that only touch (a key that fits its slot exactly). Its real
+    thickness is its volume over half its surface, whichever way it is turned; its box can't tell, since a
+    flat sliver turned 30 degrees has a big box."""
+    return bool(area) and 2.0 * volume / area < TOUCH_CM
 
 
 def classify(size, volume=None):

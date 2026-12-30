@@ -50,13 +50,18 @@ def snapshot(comp):
                 bodies.append((b.name, tbm.copy(b)))
         except Exception:
             pass
+    return bodies, origin_frames(comp)
+
+
+def origin_frames(comp):
+    """{name: 4x4} of a component's own joint origins."""
     frames = {}
     for jo in comp.jointOrigins:
         try:
             frames[jo.name] = _m4(jo.transform)
         except Exception:
             pass
-    return bodies, frames
+    return frames
 
 
 def save(urn, label, df, bodies, frames):

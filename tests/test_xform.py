@@ -241,6 +241,12 @@ class ClampRangeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             nm.parse_ranges('wide open')
         self.assertEqual(nm.parse_ranges(''), {})
+        steps = nm.parse_ranges('A 0-110, A1 30-120, AR2: 50-140')
+        self.assertEqual(sorted(steps), ['A', 'A1', 'AR2'])
+        self.assertEqual(nm.format_ranges(steps), 'A 0-110, A1 30-120, AR2 50-140')
+        self.assertEqual(sorted(nm.parse_ranges('A1-30, B8.3-78')), ['A', 'B'])      # typed without a space
+        self.assertIn('AR2', nm.range_keys(['A'], True))
+        self.assertNotIn('A1', nm.range_keys(['A']))
 
 
 class TurnedJawTests(unittest.TestCase):
@@ -334,6 +340,33 @@ class RiserRotationTests(unittest.TestCase):
 
 
 class HeldStackTests(unittest.TestCase):
+    def test_shift_moves_only_what_the_stack_holds(self):
+        V, J = {'name': 'MG', 'kind': nm.VISE}, {'name': 'MG jaw', 'kind': nm.HARD_JAW}
+        for rot in (0, 90):                                    # machine directions, however the vise is turned
+            st = stack('Center', rot)
+            a = X.layout_stack(st, PLATE, V, VISE, J, JAW, 3.0)
+            b = X.layout_stack(dict(st, shift=[1.0, 0.0, -4.0]), PLATE, V, VISE, J, JAW, 3.0)
+            for role in a['occ']:
+                d = [q - p for p, q in zip(X.origin(a['occ'][role]), X.origin(b['occ'][role]))]
+                for got, want in zip(d, (1.0, 0.0, -4.0) if role == 'stock' else (0, 0, 0)):
+                    self.assertAlmostEqual(got, want)
+            self.assertTrue(X.close(b['targets']['stock'][1], b['occ']['stock'], 1e-9))
+            jaws_along_y = abs(X.axis(a['occ']['stock'], 1)[0]) < 0.5
+            self.assertAlmostEqual(b['across'], 0.0 if jaws_along_y else 1.0)
+
+    def test_shift_in_a_later_op_moves_the_stack_the_other_way(self):
+        V, J = {'name': 'MG', 'kind': nm.VISE}, {'name': 'MG jaw', 'kind': nm.HARD_JAW}
+        held = X.held_frame(X.ident(), (0, 0, 14.7), (-1, 0, 0), (0, 1, 0), (0, 0, -1))      # turned over
+        plain = X.layout_stack(stack(), PLATE, V, VISE, J, JAW, 3.0)
+        a = X.place_held(plain, held)
+        machine = X.mul(held, X.inv(plain['occ']['stock']))         # the machine's axes, seen in the job
+        b = X.place_held(X.layout_stack(dict(stack(), shift=[-3.0, 0.0, -0.165]), PLATE, V, VISE, J, JAW, 3.0), held)
+        for role in a['occ']:
+            d = [q - p for p, q in zip(X.origin(a['occ'][role]), X.origin(b['occ'][role]))]
+            back = [sum(d[k] * X.axis(machine, n)[k] for k in range(3)) for n in range(3)]
+            for got, want in zip(back, (3.0, 0.0, 0.165)):      # seen from the machine: the part went -3, -0.165
+                self.assertAlmostEqual(got, want)
+
     def test_op2_stack_lands_on_the_flipped_part(self):
         V, J = {'name': 'MG', 'kind': nm.VISE}, {'name': 'MG jaw', 'kind': nm.HARD_JAW}
         op1 = X.layout(stack(), PLATE, V, VISE, J, JAW, 5.0)

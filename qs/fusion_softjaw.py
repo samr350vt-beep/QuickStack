@@ -28,7 +28,8 @@ from . import names as nm
 from . import ops as qo
 from . import softjaw as SJ
 from . import trail
-from .library import Library
+from . import jaw_choice as jc
+from .library import Library, softjaw_zero, with_shift, saved_shift
 from .fusion_register import library_path, open_library, active_design
 
 CMD_ID = 'QuickStack_SoftJaws'
@@ -57,14 +58,6 @@ def _widths(design):
         return json.loads(design.attributes.itemByName(ATTR, 'extra_widths').value)
     except Exception:
         return {}
-
-
-def _held(design, key='op2'):
-    a = design.attributes.itemByName(ATTR, 'held_frames')
-    try:
-        return json.loads(a.value).get(key) if a else None
-    except ValueError:
-        return None
 
 
 def _part_bodies(design):
@@ -698,16 +691,28 @@ def _volume(bodies):
 
 # ------------------------------------------------------------------ command
 
+def cutting_zero(design, lib, stack):
+    """(WCS choice, work offset) for the OP2 Softjaws setup, or None for the top of the jaws."""
+    from . import fusion_setup
+    from . import defaults as qd
+    from .fusion_register import load_config
+    machine = lib.machines.get(stack.get('machine'))
+    return softjaw_zero(_job(design), machine, fusion_setup.op1_offset_now(), qd.op1_wcs(machine, load_config()))
+
+
 class _Controller(object):
     def __init__(self, cmd):
         self.cmd = cmd
         self.inputs = cmd.commandInputs
         self.design = active_design()
         self.lib = open_library()
-        job = _job(self.design) if self.design else {}
-        self.stack = self.lib.stacks.get(job.get('stack_op2'))
+        from . import fusion_move
+        job, frames, _ = fusion_move.records(self.design) if self.design else ({}, {}, {})   # with the parameters as they are now
+        base = self.lib.stacks.get(job.get('stack_op2'))
+        # With the jaws picked for this job in Orient Part, not just the stack's own.
+        self.stack = with_shift(jc.with_jaws(base, jc.saved(job, 'op2', base)), saved_shift(job, 'op2'))
         self.jaw = self.lib.item(self.stack['jaws']['urn']) if self.stack and self.stack.get('jaws') else None
-        self.held = _held(self.design) if self.design else None
+        self.held = frames.get('op2')
         self.saved = job.get('softjaw') or {}
         # Orient's Jaw gap; older jobs: the gap last cut at, then where Orient put the jaws.
         self.gap = job.get('op2_gap') or self.saved.get('opening_cm') or _widths(self.design).get('op2') or 2.54
@@ -725,7 +730,8 @@ class _Controller(object):
         if not self.stack:
             return 'This job has no OP 2 stack. Pick one in Orient Part first.'
         if self.jaw is None or self.jaw['kind'] != nm.SOFT_JAW:
-            return 'The OP 2 stack "{}" does not use soft jaw blanks.'.format(self.stack['name'])
+            return ('OP 2 on the stack "{}" does not use soft jaw blanks in this job. Pick them in Orient Part '
+                    'first.'.format(self.stack['name']))
         if not self.held:
             return 'Run Orient Part once with this OP 2 stack, then Soft Jaws.'
         return None
@@ -743,7 +749,9 @@ class _Controller(object):
         rest = i.addDropDownCommandInput('rest', 'Part rests', adsk.core.DropDownStyles.TextListDropDownStyle)
         for lab in (REST_FLOOR, REST_PARALLELS):
             rest.listItems.add(lab, lab == self.saved.get('rest', REST_FLOOR))
-        V('tool', 'Corner relief end mill', self.saved.get('tool_cm', 0.15875))
+        from . import defaults as qd
+        from .fusion_register import load_config
+        V('tool', 'Corner relief end mill', self.saved.get('tool_cm') or qd.get(load_config())['relief_tool_cm'])
         V('corner_cl', 'Relief clearance past part corners', self.saved.get('corner_cl_cm', 0.0254))
         V('fillet', 'Fillet where reliefs meet walls', self.saved.get('fillet_cm', 0.0254))
         V('opening', 'Jaw gap when cutting', self.gap).tooltip = (
@@ -755,6 +763,24 @@ class _Controller(object):
         i.addTextBoxCommandInput('info', '', 'Stack: {} · jaws: {}. Zero clearance; reliefs only at the '
                                              'part\'s sharp corners.'.format(self.stack['name'], self.jaw['name']), 2, True)
         self.cmd.setDialogInitialSize(400, 300)
+
+    def _zero(self):
+        """(WCS choice, work offset) for the OP2 Softjaws setup, or None for the top of the jaws."""
+        return cutting_zero(self.design, self.lib, self.stack)
+
+    def _link(self, opening, held, shift):
+        """OP 2 back on its parameters after its jaws were set. Returns notes."""
+        from . import fusion_move, fusion_stack
+        now = fusion_move.now(self.design)             # the other ops stay linked meanwhile
+        try:
+            turn = fusion_stack.held_turn(self.design, self.lib, self.stack, opening, 'op2', held)
+        except Exception as ex:
+            trail.step('parameters: op2 not read ({})'.format(ex))
+            turn = None
+        if not turn:
+            return []
+        jaws = fusion_stack.jaw_slides(self.design, self.lib, self.stack, opening, 'op2')
+        return fusion_move.link_one(self.design, 'op2', shift, turn, now, jaws)
 
     def execute(self):
         from . import fusion_stack
@@ -781,6 +807,8 @@ class _Controller(object):
         # OP 2 (and OP2 Softjaws) keep pointing at bodies that exist. Rebuilding it left OP 2
         # pointing at deleted jaws, which Fusion can't recover from.
         moved, failed = None, False
+        from . import fusion_move
+        fusion_move.unlink(self.design, ('op2',))
         if fusion_stack.jaws_are_copies(self.design, 'op2'):
             try:
                 moved = fusion_stack.reposition_stack(self.design, self.lib, self.stack, opening, depth,
@@ -794,6 +822,7 @@ class _Controller(object):
             # It has to be built again: check its fixtures BEFORE the old stack is taken out.
             problem = fusion_stack.stack_problem(self.lib, self.stack)
             if problem:
+                fusion_move.forget(self.design, 'op2')
                 _ui().messageBox('The soft jaws were not cut: the OP 2 stack "{}" has to be placed again, and it '
                                  'can\'t be right now. The old one was not taken out.\n\n{}{}'.format(
                                      self.stack['name'], problem,
@@ -810,7 +839,11 @@ class _Controller(object):
                 fusion_stack.remove_stack(self.design, 'op2')
             fusion_stack.place_stack(self.design, self.lib, self.stack, opening, depth, key='op2', held=held)
         self.held = held
+        shift = saved_shift(_job(self.design), 'op2')
 
+        from . import defaults as qd
+        from .fusion_register import load_config
+        fusion_stack.show_op(self.design, 'op2', only=qd.show_first_op(load_config()))
         group = fusion_stack._group(self.design, create=False, key='op2')
         jaws = adsk.core.ObjectCollection.create()
         for occ in list(group.component.occurrences):
@@ -825,6 +858,7 @@ class _Controller(object):
                 for b in proxy.bRepBodies:
                     jaws.add(b)
         if jaws.count == 0:
+            fusion_move.forget(self.design, 'op2')
             _ui().messageBox('No soft jaws found in the OP 2 stack.', 'QuickStack Soft Jaws')
             return
         by_occ = {}
@@ -834,6 +868,7 @@ class _Controller(object):
                 by_occ[occ.fullPathName] = occ.component.entityToken
         if len(set(by_occ.values())) < len(by_occ):
             # Both jaws share one component: cutting one would cut (or overwrite) the other.
+            fusion_move.forget(self.design, 'op2')
             _ui().messageBox('Both soft jaws are the same component here, so they can\'t be cut separately. '
                              'Run Orient Part again (the jaws are then brought in as separate copies), then '
                              'Soft Jaws.', 'QuickStack Soft Jaws')
@@ -844,8 +879,9 @@ class _Controller(object):
         blank = _blank_jaw(self.lib, self.stack)
         made, notes, jaws_cut, jaw_total = cut_jaws(self.design, jaws, self.held, depth, rest, tool, slices,
                                                     fillet, corner_cl, blank=blank)
+        link_notes = self._link(opening, held, shift)
         replaced = any(n.startswith(_REPLACED) for n in notes)
-        notes = [n for n in notes if not n.startswith(_REPLACED)]
+        notes = link_notes + [n for n in notes if not n.startswith(_REPLACED)]
         if gap_warning:
             notes.append(gap_warning)
             if range_note:
@@ -854,7 +890,7 @@ class _Controller(object):
         job = _job(self.design)
         job['softjaw'] = {'depth_cm': depth, 'rest': rest, 'tool_cm': tool, 'opening_cm': opening,
                           'fillet_cm': fillet, 'corner_cl_cm': corner_cl,
-                          'slices': slices}
+                          'slices': slices, 'cut_shift': list(shift or (0.0, 0.0, 0.0))}
         # Orient must see the gap the jaws are really at, or its next run would move them off their cut.
         job['op2_gap'], job['op2_gap_set'] = opening, True
         self.design.attributes.add(ATTR, 'extra_widths', json.dumps(dict(_widths(self.design), op2=opening)))
@@ -864,12 +900,12 @@ class _Controller(object):
             fusion_setup.queue_fixtures(fusion_setup.OP2_NAME, 'op2')
             if self.retired_old:
                 notes.append('The OP 2 stack had to be rebuilt; the old one is hidden as "Workholding Op2 '
-                             '(old N)". If OP2 Softjaws already existed, re-pick its model (the new jaws). Only '
+                             '(old N)". If OP2 Softjaws already existed, re-pick its model (the new jaws) and check its WCS. Only '
                              'delete the old group once no setup lists its pieces as fixtures.')
         try:
             # A NEW setup, made inside the command like Orient's new setups (which have always
             # worked); generating from the after-close step took Fusion down.
-            notes += ['OP2 Softjaws: ' + n for n in fusion_setup.build_softjaw_setup(self.design)]
+            notes += ['OP2 Softjaws: ' + n for n in fusion_setup.build_softjaw_setup(self.design, self._zero(), cut=jaws_cut > 0)]
         except Exception as ex:
             notes.append('OP2 Softjaws setup not made: {}'.format(ex))
         try:
@@ -877,10 +913,16 @@ class _Controller(object):
         except Exception as ex:
             notes.append('Program number not filled in: {}'.format(ex))
         try:
+            notes += fusion_setup.write_workholding(self.design, self.lib, {'op2': self.stack, 'softjaw': self.stack})
+        except Exception as ex:
+            notes.append('⚠ Workholding not written in the setup notes: {}'.format(ex))
+        try:
             from .fusion_job import _save
             try:
-                from .fusion_job import _hide_rigging
+                from .fusion_job import _center_view, _hide_rigging
                 _hide_rigging(self.design)        # the re-placed OP 2 stack brings its origins back
+                fusion_setup.activate_op('softjaw')
+                _center_view(self.design)
             except Exception:
                 pass
             trail.step('soft jaws: saving')
@@ -903,6 +945,7 @@ class _Controller(object):
                 f(depth), made, f(tool), f(opening))
         if notes:
             msg += '\n\nCheck:\n' + '\n'.join(notes)
+        trail.step('soft jaws: message: ' + msg.replace('\n', ' | '))
         _ui().messageBox(msg, 'QuickStack Soft Jaws')
 
 

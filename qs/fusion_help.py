@@ -20,7 +20,7 @@ def show():
     pal = ui.palettes.itemById(PALETTE_ID)
     if pal is None:
         url = 'file:///' + HELP.replace('\\', '/').lstrip('/')
-        pal = ui.palettes.add(PALETTE_ID, 'QuickStack help', url, True, True, True, 440, 720)
+        pal = ui.palettes.add(PALETTE_ID, 'QuickStack help', url, True, True, True, 490, 720)
         try:
             pal.dockingState = adsk.core.PaletteDockingStates.PaletteDockStateRight
         except Exception:

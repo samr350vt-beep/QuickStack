@@ -293,7 +293,7 @@ class _Controller(object):
         tr.addSelectionFilter('LinearEdges')
         i.addBoolValueInput('reversible', 'Jaws can be reversed (adds reversed jaw mounts)', True, '', False)
         i.addTextBoxCommandInput('help', 'What to click', '', 14, True)
-        self.cmd.setDialogInitialSize(460, 760)
+        self.cmd.setDialogInitialSize(610, 760)
         self._show()
 
     def _kind(self):

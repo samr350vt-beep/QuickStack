@@ -940,7 +940,7 @@ class OrientController(object):
             self.cmd.okButtonText = 'Build'
         except Exception:
             pass
-        self.cmd.setDialogInitialSize(440, 720)
+        self.cmd.setDialogInitialSize(490, 720)
         trail.step('dialog: loading machine rule and saved stock')
         self._load_rule()
         self._load_job_stock(last)

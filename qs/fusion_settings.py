@@ -113,7 +113,7 @@ class _Controller(object):
                                                      'stacks are built from these copies. Do it again '
                                                      'after adding or changing a fixture.', 3, True)
         self._shop_locks()
-        self.cmd.setDialogInitialSize(460, 640)
+        self.cmd.setDialogInitialSize(560, 640)
 
     def _local_text(self):
         warning = config_file.synced_warning(self.cfg.get('local_folder')) if self.cfg.get('local_jobs') else ''

@@ -764,7 +764,7 @@ class _Controller(object):
         info = ('Stack: {} · jaws: {}. Zero clearance; reliefs only at the part\'s sharp corners.'
                 .format(self.stack['name'], self.jaw['name']))
         _fit_rows(i.addTextBoxCommandInput('info', '', info, 3, True), info, INFO_CHARS)
-        self.cmd.setDialogInitialSize(400, 360)
+        self.cmd.setDialogInitialSize(500, 360)
 
     def _zero(self):
         """(WCS choice, work offset) for the OP2 Softjaws setup, or None for the top of the jaws."""

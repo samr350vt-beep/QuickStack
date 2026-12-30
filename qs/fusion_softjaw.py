@@ -30,13 +30,14 @@ from . import softjaw as SJ
 from . import trail
 from . import jaw_choice as jc
 from .library import Library, softjaw_zero, with_shift, saved_shift
-from .fusion_register import library_path, open_library, active_design
+from .fusion_register import library_path, open_library, active_design, _fit_rows
 
 CMD_ID = 'QuickStack_SoftJaws'
 ATTR = 'QuickStack'
 SK_PREFIX = 'QS softjaw '
 REST_FLOOR = 'On the pocket floor'
 REST_PARALLELS = 'On parallels (jaws grip the sides only)'
+INFO_CHARS = 44         # characters that fit on a row of the dialog's full-width text (a little under)
 _handlers = []
 
 
@@ -740,7 +741,7 @@ class _Controller(object):
         i = self.inputs
         err = self.problem()
         if err:
-            i.addTextBoxCommandInput('err', '', err, 3, True)
+            _fit_rows(i.addTextBoxCommandInput('err', '', err, 3, True), err, INFO_CHARS)
             self.cmd.isOKButtonVisible = False
             return
         units = self.design.unitsManager.defaultLengthUnits
@@ -760,9 +761,10 @@ class _Controller(object):
         i.addIntegerSpinnerCommandInput('slices', 'Sections through the depth', 1, 9, 1, self.saved.get('slices', 3)).tooltip = (
             'QuickStack always looks at the part wherever its shape changes. This adds evenly spaced looks in '
             'between, for a part with curved sides.')
-        i.addTextBoxCommandInput('info', '', 'Stack: {} · jaws: {}. Zero clearance; reliefs only at the '
-                                             'part\'s sharp corners.'.format(self.stack['name'], self.jaw['name']), 2, True)
-        self.cmd.setDialogInitialSize(400, 300)
+        info = ('Stack: {} · jaws: {}. Zero clearance; reliefs only at the part\'s sharp corners.'
+                .format(self.stack['name'], self.jaw['name']))
+        _fit_rows(i.addTextBoxCommandInput('info', '', info, 3, True), info, INFO_CHARS)
+        self.cmd.setDialogInitialSize(400, 360)
 
     def _zero(self):
         """(WCS choice, work offset) for the OP2 Softjaws setup, or None for the top of the jaws."""

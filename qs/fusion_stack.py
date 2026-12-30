@@ -186,7 +186,7 @@ def _find_file(urn, label):
         pass
     if found:
         raise RuntimeError('"{}" is in the hub "{}", but Fusion\'s active hub is "{}". Switch to that hub '
-                           '(top of the Data Panel) and run Orient again.'.format(label, found, here))
+                           '(top of the Data Panel) and run Build Job again.'.format(label, found, here))
     raise RuntimeError('Fusion can\'t find the file for "{}" in any of your hubs (active hub: "{}"). It may have '
                        'been moved, deleted or not shared with you. Open the fixture and run Register '
                        'on it again.'.format(label, here))

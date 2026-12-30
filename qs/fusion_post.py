@@ -398,7 +398,7 @@ class _Created(adsk.core.CommandCreatedEventHandler):
             if W.root(load_config()) is None:
                 say = 'Turn on "A folder for each work order" in Settings > Where jobs are saved, and choose the folder.'
             elif design is None or design.attributes.itemByName(ATTR, 'job') is None:
-                say = 'Open a QuickStack job first (New Job, then Orient Part).'
+                say = 'Open a QuickStack job first (New Job, then Build Job).'
             elif cam is None or not any(s.allOperations.count for s in cam.setups):
                 say = 'This job has no toolpaths yet.'
             if say:

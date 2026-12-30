@@ -1,4 +1,4 @@
-"""The clamp stock lines in Orient Part's Result (with a stand-in for Fusion)."""
+"""The clamp stock lines in Build Job's Result (with a stand-in for Fusion)."""
 
 import types
 import unittest

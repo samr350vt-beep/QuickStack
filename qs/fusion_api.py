@@ -26,7 +26,7 @@ def stacks():
 
 
 def new_job(part_path, name, stack_id=None, stock_cm=None, attributes=(), folder_id=None):
-    """New Job from a file on this computer, then Orient Part with this stack and stock size filled in.
+    """New Job from a file on this computer, then Build Job with this stack and stock size filled in.
 
     part_path: STEP, IGES, SAT, SMT or F3D. name: what the job is saved as. stack_id: from stacks().
     stock_cm: (X, Y, Z) of the stock as it sits in OP 1, for the Fixed size box. attributes: [(group,
@@ -34,7 +34,7 @@ def new_job(part_path, name, stack_id=None, stock_cm=None, attributes=(), folder
     folder_id: the id of the Fusion folder (DataFolder.id) to save the job in. Without it, or if that folder
     can't be found, the job goes to the jobs folder from Settings. Keep jobs local wins over both.
 
-    True once Orient Part is opening. The user still picks the face and clicks Build there, which
+    True once Build Job is opening. The user still picks the face and clicks Build there, which
     saves the job (or cancels, which leaves the unsaved design open). False when the job couldn't be
     started; QuickStack has told the user why."""
     from . import fusion_job

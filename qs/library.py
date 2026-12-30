@@ -82,7 +82,7 @@ def first_join_base(ours, theirs):
 _LAYOUT_KEYS = ('fixture', 'mount', 'adapter', 'plate', 'plate2', 'riser', 'jaws', 'offsets', 'shift')
 
 
-# A stack built for one job in Orient Part isn't saved in the library. Its id says what it is, so a job
+# A stack built for one job in Build Job isn't saved in the library. Its id says what it is, so a job
 # needs nothing else to find it again: job|<machine id>|<fixture urn>.
 JOB_STACK = 'job|'
 
@@ -97,7 +97,7 @@ def is_job_stack(stack):
 
 def with_shift(stack, shift):
     """The stack as one job uses it: shift = that job's (x, y, z) in cm for what it holds (Adjust position
-    in Orient Part). A copy: the shift is never saved in the library."""
+    in Build Job). A copy: the shift is never saved in the library."""
     return dict(stack, shift=[float(v) for v in shift]) if stack and shift and any(shift) else stack
 
 

@@ -42,7 +42,7 @@ def auto_gap(width, clamp=None, step=0.127, unsure=False):
 
 def check_gap(gap, width=None, clamp=None, fmt=None, auto=True, unsure=False):
     """(error, warning) for a jaw gap, each None when fine. width: the part across the jaws.
-    auto: typing 0 lets QuickStack pick the gap (Orient Part, not Soft Jaws).
+    auto: typing 0 lets QuickStack pick the gap (Build Job, not Soft Jaws).
     unsure: the range may not be right for these jaws (library.range_note), so a gap outside it is a
     warning: jaws already cut at that gap must still build."""
     fmt = fmt or (lambda cm: '{:.1f} mm'.format(cm * 10))

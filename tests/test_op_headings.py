@@ -1,4 +1,4 @@
-"""Orient Part's rows: each op's line and stack, and Turn."""
+"""Build Job's rows: each op's line and stack, and Turn."""
 import unittest
 from unittest import mock
 

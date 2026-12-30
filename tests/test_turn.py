@@ -1,4 +1,4 @@
-"""OP 2 and later: the Turn picked in Orient Part reaches the stack and the jaw gap."""
+"""OP 2 and later: the Turn picked in Build Job reaches the stack and the jaw gap."""
 import importlib
 import json
 import types
@@ -12,7 +12,7 @@ class TurnReachesTheStack(offline.StandIn):
     stacks = offline.OldStackStays.stacks
 
     def controller(self, turn):
-        """Orient Part with one later op, its Turn list showing this many quarter turns."""
+        """Build Job with one later op, its Turn list showing this many quarter turns."""
         job = importlib.import_module('qs.fusion_job')
         c = object.__new__(job.OrientController)
         c.lib, c.retired, c._last_o, c.last_rec, c.built = offline.library(), [], None, {}, False

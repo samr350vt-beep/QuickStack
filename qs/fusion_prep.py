@@ -81,7 +81,7 @@ def _apply_template(setup, path, notes, url=None):
         inp.camTemplate = tpl
         return _tag(setup.createFromCAMTemplate2(inp))
     if not path:
-        notes.append('No dovetail prep template picked. Pick one in Orient Part (Template, under Prep) and Build again.')
+        notes.append('No dovetail prep template picked. Pick one in Build Job (Template, under Prep) and Build again.')
         return []
     if not os.path.exists(path):
         notes.append('Prep template not found: {}'.format(path))

@@ -78,7 +78,13 @@ def jaws_param(key):
 
 def jaws_comment(key, soft):
     label = 'Prep' if key == 'prep' else 'OP ' + key[2:]
-    return '{}{} (Orient Part)'.format(COMMENT, label + '\'s soft jaw gap' if soft else 'what {}\'s jaws close on'.format(label))
+    return '{}{} (Build Job)'.format(COMMENT, label + '\'s soft jaw gap' if soft else 'what {}\'s jaws close on'.format(label))
+
+
+def is_soft_gap(comment, key):
+    """Is this an op's soft jaw gap parameter? Without the command's name at the end: jobs built before 0.58.7
+    say (Orient Part)."""
+    return (comment or '').rsplit(' (', 1)[0] == jaws_comment(key, True).rsplit(' (', 1)[0]
 
 
 def slide(at, wider, w):
@@ -106,7 +112,7 @@ def plus(cm, terms):
 
 
 def jaws_caught_up(job, widths, now):
-    """(job, extra_widths) as they'd be had the jaw openings been typed in Orient Part. now: {op key: (cm, soft)}.
+    """(job, extra_widths) as they'd be had the jaw openings been typed in Build Job. now: {op key: (cm, soft)}.
     Prep's and OP 1's jaws always close on the stock, so only later ops have one to type."""
     job, widths = dict(job or {}), dict(widths or {})
     for k, (w, soft) in now.items():

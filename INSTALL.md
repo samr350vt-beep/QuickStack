@@ -1,4 +1,4 @@
-# Installing QuickStack 0.58.4
+# Installing QuickStack 0.58.7
 
 ## 1. Install the add-in
 1. Unzip so the folder is at
@@ -8,7 +8,7 @@
    click **Run**, and tick **Run on Startup**.
 3. A **QUICKSTACK** tab appears in the Design workspace.
 
-Updating later: unzip over the folder, then click **Reload** in the **Set up** dropdown (or Stop and Run the add-in).
+Updating later: unzip over the folder, then Stop and Run the add-in.
 
 Don't install it in `Documents/QuickStack`: that folder holds your library, settings and offline
 fixtures, and replacing the add-in folder would take them with it (QuickStack warns if it finds

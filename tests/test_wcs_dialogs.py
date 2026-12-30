@@ -1,4 +1,4 @@
-"""The WCS defaults in Machine, and what Orient Part starts at, run against the stand-in. Nothing saved by
+"""The WCS defaults in Machine, and what Build Job starts at, run against the stand-in. Nothing saved by
 an older version changes until someone picks."""
 import json
 import os
@@ -183,7 +183,7 @@ class WcsDialogs(FusionStandIn):
         c._extra_stack, c._machine = stacks.get, lambda: now[0]
         c.refresh = lambda: None
         c._follow_wcs()
-        self.assertEqual(self.names(c, 'op2_wcs'), (self.LATER, 'Model Top Center'))     # what Orient Part offers
+        self.assertEqual(self.names(c, 'op2_wcs'), (self.LATER, 'Model Top Center'))     # what Build Job offers
         # OP 2 is on B, OP 3 has no stack (the OP 1 machine), OP 4's is saved with the job.
         self.assertEqual([c._op_wcs(k) for k in ('op2', 'op3', 'op4')], [L.WCS_MODEL_TOP, L.WCS_PALLET, L.WCS_PALLET])
         dd = c.inputs.itemById('op2_wcs')

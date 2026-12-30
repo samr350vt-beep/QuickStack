@@ -194,7 +194,7 @@ class MachineController(object):
             _label_above(c, key, label)
             _wide(c.addValueInput(key, '', self.units, adsk.core.ValueInput.createByReal(0.0)))
         c.itemById('clamp').tooltip = (
-            'How much of the bottom of the stock flat jaws hold. Orient Part warns when there is less than '
+            'How much of the bottom of the stock flat jaws hold. Build Job warns when there is less than '
             'this under the part, because the tool could then hit the jaws.\n'
             'Used only for jaws that weren\'t measured when they were registered; measured jaws use their '
             'own. It doesn\'t change the stock size. 0 = no warning for those jaws.')
@@ -209,7 +209,7 @@ class MachineController(object):
         for key, label, tip, more in (
                 ('op1', 'OP 1 WCS default', 'Where new OP 1 setups on this machine put X0 Y0 Z0.\n',
                  'Stock Top Center / Stock Bottom Center: the center of the top or bottom of the stock.\n'),
-                ('op2', 'OP 2 WCS default', 'Where OP 2 and later start in Orient Part when their stack is on this '
+                ('op2', 'OP 2 WCS default', 'Where OP 2 and later start in Build Job when their stack is on this '
                                             'machine. You can change it there for one job.\n', '')):
             _label_above(i, 'wcs_' + key, label)
             dd = _wide(i.addDropDownCommandInput('wcs_' + key, '', adsk.core.DropDownStyles.TextListDropDownStyle))
@@ -223,7 +223,7 @@ class MachineController(object):
         dd = _wide(i.addDropDownCommandInput('op1_offset', '', adsk.core.DropDownStyles.TextListDropDownStyle))
         _fill(dd, [lab for _, lab in WORK_OFFSETS])
         dd.tooltip = ('The work offset OP 1 starts with in a new job on this machine. You can change it for one '
-                      'job in Orient Part. OP 2 and later start on the next ones up.')
+                      'job in Build Job. OP 2 and later start on the next ones up.')
         _label_above(i, 'softjaw_zero', 'Soft jaw cutting WCS (OP2 Softjaws setup)')
         dd = _wide(i.addDropDownCommandInput('softjaw_zero', '', adsk.core.DropDownStyles.TextListDropDownStyle))
         _fill(dd, [lab for _, lab in SOFTJAW_ZEROS])
@@ -382,7 +382,7 @@ class StackController(object):
         i.addBoolValueInput('delete', 'Delete this stack', True, '', False)
         show = i.addBoolValueInput('show3d', 'Show in 3D after saving', True, '', _show_after_save[0])
         show.tooltip = ('OK saves the stack, then opens it in a new design to check it. A stack with no picture '
-                        'gets one there (Orient Part shows it under the stack list).')
+                        'gets one there (Build Job shows it under the stack list).')
         show.tooltipDescription = ('After OK saves the stack, open it in a new design (like Library > Show '
                                    'in 3D) with the jaws at the middle of the clamping range, to check it '
                                    'goes together the way you want. If not, open Stack again and change it.')

@@ -109,7 +109,7 @@ def check(parent_job, setup_ops, file_path, exists):
     if not parent_job:
         errs.append('Pick a parent job: an open QuickStack job, or a job .f3d file on this computer.')
     elif not parent_job.get('machine') and not parent_job.get('machine_name'):
-        errs.append('The parent job has no machine saved. Run Orient Part on it first.')
+        errs.append('The parent job has no machine saved. Run Build Job on it first.')
     # No operations is fine: the machine, stacks and stock settings still come over, and setups without
     # parent operations get their normal template.
     if file_path is not None and not exists(file_path):

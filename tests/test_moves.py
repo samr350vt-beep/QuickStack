@@ -264,6 +264,14 @@ class BlockOnADovetailFixture(unittest.TestCase):
 
 
 class Jaws(unittest.TestCase):
+    def test_soft_gap_is_known_in_jobs_built_before_the_rename(self):
+        for name in ('Orient Part', 'Build Job'):
+            self.assertTrue(moves.is_soft_gap('QuickStack: OP 2\'s soft jaw gap ({})'.format(name), 'op2'))
+            self.assertFalse(moves.is_soft_gap('QuickStack: what OP 2\'s jaws close on ({})'.format(name), 'op2'))
+            self.assertFalse(moves.is_soft_gap('QuickStack: OP 3\'s soft jaw gap ({})'.format(name), 'op2'))
+        self.assertTrue(moves.is_soft_gap(moves.jaws_comment('op2', True), 'op2'))
+        self.assertFalse(moves.is_soft_gap(None, 'op2'))
+
     def at(self, deg, r):
         c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
         return [[c, -s, 0, r * c], [s, c, 0, r * s], [0, 0, 1, 2.0], [0, 0, 0, 1]]

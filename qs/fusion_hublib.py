@@ -37,6 +37,7 @@ def folder(cfg):
 
 META = CACHE + '.meta.json'      # which hub version the cache came from
 BASE = CACHE + '.base.json'      # the library as downloaded (for merging)
+BEFORE_ON = CACHE + '.before-turning-on.json'      # the copy here from when it was last on
 BEFORE_JOIN = CACHE + '.before-joining.json'   # this computer's library before it first shared one
 
 
@@ -54,15 +55,50 @@ def _files(fold):
     return out
 
 
+class LostLibrary(RuntimeError):
+    """The shared library this computer has used can't be found, so nothing is known about what's in Fusion."""
+
+
 def _last_shared(fold):
-    """The hub file this computer last matched, when it's still in that folder. The folder's list has missed it
-    before, and taking the folder for empty means uploading over what everyone shares."""
+    """The hub file this computer last matched, or None when it never shared one or that one is in another
+    folder. The folder's list has missed it before, and taking the folder for empty means uploading over what
+    everyone shares: LostLibrary when it can't be told."""
     fid = (_read(META, {}) or {}).get('id')
-    try:
-        df = _app().data.findFileById(fid) if fid else None
-        return df if df is not None and df.parentFolder.id == fold.id else None
-    except Exception:
+    if not fid:
         return None
+    why = ''
+    try:
+        df = _app().data.findFileById(fid)
+        if df is not None:
+            return df if df.parentFolder.id == fold.id else None
+    except Exception as ex:
+        why = '\n({})'.format(str(ex).splitlines()[0] if str(ex) else type(ex).__name__)
+    raise LostLibrary('The shared library in Fusion could not be found just now, so nothing was uploaded. Your '
+                      'changes are kept on this computer, and QuickStack will try again after the next command.\n\n'
+                      'If someone deleted it on purpose: in Settings > Where the library is kept, untick In Fusion '
+                      'and click OK. Then tick it again and click OK, and this computer\'s library is uploaded.' + why)
+
+
+def _disk(cfg):
+    return cfg.get('library_path') or os.path.join(os.path.expanduser('~'), 'Documents', 'QuickStack',
+                                                   'library.json')
+
+
+def start_again(cfg, turned_on):
+    """Settings: the library in Fusion was just turned on, or its folder changed. Start as if new to it.
+    While it was off the library on disk was the one in use: when that's the newer one, it's used and not
+    the copy left from last time (kept as BEFORE_ON)."""
+    gone = [META]
+    disk = _disk(cfg)
+    if turned_on and os.path.exists(CACHE) and os.path.exists(disk) and \
+            os.path.getmtime(disk) > os.path.getmtime(CACHE):
+        os.replace(CACHE, BEFORE_ON)
+        gone.append(BASE)
+    for path in gone:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 def _shared(fold):
@@ -114,8 +150,7 @@ def _offline(cfg, why):
     isn't one yet, the library on disk, never an empty library."""
     if os.path.exists(CACHE):
         return CACHE, why + ' Using the last downloaded copy, read-only.'
-    disk = cfg.get('library_path') or os.path.join(os.path.expanduser('~'), 'Documents', 'QuickStack',
-                                                    'library.json')
+    disk = _disk(cfg)
     if os.path.exists(disk):
         trail.step('hub library: offline and no downloaded copy; using the disk library ' + disk)
         return disk, why + ' Using the library on this computer, read-only.'
@@ -126,6 +161,7 @@ REFRESH = '__refresh__'
 _waits = [0]
 _timer = [False]
 _report = [False]       # tell the user what the next refresh found
+_said_lost = [False]    # LostLibrary is shown once each time Fusion is open
 
 
 def _busy():
@@ -145,18 +181,22 @@ def fetch(cfg):
     (downloading anything newer, uploading local changes, merging both)."""
     if folder(cfg) is None:
         return _offline(cfg, 'The library folder in Fusion could not be reached (offline?).')
-    if not os.path.exists(CACHE):
-        # First use on this computer: start from the library on disk (the refresh merges it with
-        # what's in Fusion).
-        disk = cfg.get('library_path') or os.path.join(os.path.expanduser('~'), 'Documents', 'QuickStack',
-                                                        'library.json')
-        if os.path.exists(disk):
-            os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-            with open(disk, 'r', encoding='utf-8') as f, open(CACHE, 'w', encoding='utf-8') as g:
-                g.write(f.read())
-            trail.step('hub library: no copy here yet; starting from ' + disk)
+    _first_copy(cfg)
     queue_refresh()
     return CACHE, None
+
+
+def _first_copy(cfg):
+    """First use on this computer: start from the library on disk (the refresh merges it with what's in
+    Fusion)."""
+    if os.path.exists(CACHE):
+        return
+    disk = _disk(cfg)
+    if os.path.exists(disk):
+        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+        with open(disk, 'r', encoding='utf-8') as f, open(CACHE, 'w', encoding='utf-8') as g:
+            g.write(f.read())
+        trail.step('hub library: no copy here yet; starting from ' + disk)
 
 
 def queue_refresh(report=False):
@@ -189,7 +229,7 @@ def _show_report(cfg, err):
                 df = _newest(files)
                 lines.append('Found "{}" (version {}).'.format(df.name, df.versionNumber))
             else:
-                lines.append('No QuickStack library in that folder yet: this computer\'s was uploaded.')
+                lines.append('No QuickStack library in that folder yet.')
     except Exception as ex:
         lines.append('✖ Could not read the folder: {}'.format(ex))
     data = _read(CACHE, {}) or {}
@@ -208,6 +248,7 @@ def _refresh(cfg):
     fold = folder(cfg)
     if fold is None:
         return
+    _first_copy(cfg)                          # Settings gets here before any dialog has opened the library
     newest = _newest(_shared(fold))
     if newest is None:
         if os.path.exists(CACHE):
@@ -264,6 +305,12 @@ class _Upload(adsk.core.CustomEventHandler):
                 err = None
                 try:
                     _refresh(load_config())
+                except LostLibrary as ex:
+                    err = str(ex)
+                    trail.step('hub library: ' + err)
+                    if not _report[0] and not _said_lost[0]:
+                        _said_lost[0] = True
+                        _app().userInterface.messageBox(err, 'QuickStack library')
                 except Exception:
                     err = traceback.format_exc()
                     trail.step('hub library refresh failed:\n' + err)
@@ -273,6 +320,10 @@ class _Upload(adsk.core.CustomEventHandler):
                 continue
             try:
                 _upload(load_config(), path)
+            except LostLibrary as ex:
+                trail.step('hub library: ' + str(ex))
+                _said_lost[0] = True
+                _app().userInterface.messageBox(str(ex), 'QuickStack library')
             except Exception:
                 _app().userInterface.messageBox('The library was saved locally but could not be uploaded to '
                                                 'Fusion:\n' + traceback.format_exc(), 'QuickStack')

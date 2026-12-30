@@ -1,5 +1,5 @@
 """Jaw choices for one job: which jaws, their position, reversed, the step and how many, picked in
-Orient Part under each op's stack. No Fusion dependency (tested).
+Build Job under each op's stack. No Fusion dependency (tested).
 
 A stack is the machine, plate and vise or chuck, with the jaw setup it starts at. A job can use the
 same stack another way. Only what differs from the stack is saved with the job, so a later edit to the

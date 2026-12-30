@@ -113,6 +113,33 @@ class SettingsDialog(FusionStandIn):
     def open_note(self, folder):
         return self.open({'local_jobs': True, 'local_folder': folder}).inputs.itemById('local_note').text
 
+    def test_daily_backup(self):
+        fb = self.load('fusion_backup')
+        queued = self.put(mock.patch.object(fb, 'queue'))
+        hub = {'hub_library_folder_id': 'f', 'hub_library_folder_name': 'Shop / Library'}
+        ctl = self.open(dict(hub))
+        self.assertFalse(ctl.inputs.itemById('library_backup').value)          # nobody gets it without asking
+        ctl.execute()
+        self.assertFalse(self.saved[-1].get('library_backup'))
+        queued.assert_not_called()
+
+        def tick(cfg):
+            ctl = self.open(dict(cfg))
+            box = ctl.inputs.itemById('library_backup')
+            box.value = True
+            ctl.changed(box)
+            ctl.execute()
+            return self.boxes[-1]
+        self.assertIn('once a day to Shop / Library', tick(hub))
+        self.assertTrue(self.saved[-1]['library_backup'])
+        self.assertEqual(queued.call_args[1], {'report': True})                # the first one straight away
+        queued.reset_mock()
+        self.assertIn('once a day', tick(dict(hub, library_backup=True)))      # nothing changed: no extra one
+        self.assertIn('NO HUB FOLDER', tick({}))
+        self.assertIn('never the cloud', tick(dict(hub, local_jobs=True, local_folder='/x')))
+        self.assertIn('not needed', tick(dict(hub, hub_library=True)))
+        queued.assert_not_called()
+
     def test_ticking_a_button_saves_it_and_refreshes_the_toolbar(self):
         ctl = self.open({})
         self.assertTrue(ctl.inputs.itemById('def_mill_QuickStack_NewJob').value)
@@ -185,7 +212,7 @@ class _DropDown(object):
 
 
 class OrientStacks(FusionStandIn):
-    """Orient Part's OP 1 list: every machine's stacks, and the one picked sets the machine."""
+    """Build Job's OP 1 list: every machine's stacks, and the one picked sets the machine."""
     def open(self, last_id, last_name=None, on='m1', default='b'):
         fj = self.load('fusion_job')
         c = fj.OrientController.__new__(fj.OrientController)

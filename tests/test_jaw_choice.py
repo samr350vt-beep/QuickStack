@@ -1,4 +1,4 @@
-"""Jaw choices for one job: Orient Part's rows, what is saved, and the library left alone."""
+"""Jaw choices for one job: Build Job's rows, what is saved, and the library left alone."""
 import copy
 import json
 import types

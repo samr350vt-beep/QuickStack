@@ -1,10 +1,10 @@
-"""Settings > Defaults: the choices New Job and Orient Part start with. No Fusion dependency.
+"""Settings > Defaults: the choices New Job and Build Job start with. No Fusion dependency.
 
 Saved in the settings file as cfg['defaults']. A job's own saved choice always wins over these:
 they only set what a new job starts with. 'generate' is the exception: not a dialog choice, it says
 whether toolpaths that have never been generated are generated after Build (every job).
 'milling_buttons' isn't one either: it's which QuickStack buttons show in Milling > Setup. Nor is
-'op1_clear_cm': the least room Orient Part wants between the part and the OP 1 jaws before it warns.
+'op1_clear_cm': the least room Build Job wants between the part and the OP 1 jaws before it warns.
 'relief_tool_cm': the Corner relief end mill Soft Jaws starts with, until a job has its own.
 'relief_style': the Relief style it starts with, the same way.
 'slot_cutter_cm', 'plunge_clear_cm', 'line_past_cm': the sketches Prep's toolpaths are picked from on a
@@ -36,7 +36,7 @@ NOTES_LABELS = ((GEN_NO, 'No'), (GEN_YES, 'Yes'))
 SHOW_LABELS = ((GEN_NO, "Every op's stack"), (GEN_YES, "Only the first op's stack"))
 # QuickStack buttons that can also show in Manufacture > Milling > Setup, in the order they show.
 MILLING_JOB = (('QuickStack_NewJob', 'New Job'), ('QuickStack_NewFromJob', 'New From Job'),
-               ('QuickStack_Orient', 'Orient Part'), ('QuickStack_AdjustStock', 'Adjust Stock'),
+               ('QuickStack_Orient', 'Build Job'), ('QuickStack_AdjustStock', 'Adjust Stock'),
                ('QuickStack_SoftJaws', 'Soft Jaws'), ('QuickStack_Post', 'Post'),
                ('QuickStack_Help', 'Help'))
 MILLING_SET_UP = (('QuickStack_Rig', 'Rig'), ('QuickStack_Register', 'Register Workholding'),
@@ -153,10 +153,10 @@ def keep_saved_wcs(out, cfg):
 
 
 def start_value(key, rec, built, cfg):
-    """What Orient Part's `key` starts at: the job's saved choice; for a job built before it was
+    """What Build Job's `key` starts at: the job's saved choice; for a job built before it was
     saved, what QuickStack used then (so re-orienting doesn't quietly change it); otherwise the
     Settings default. `rec` is the job's (or New From Job parent's) record, `built` True for a job
-    that has been through Orient Part."""
+    that has been through Build Job."""
     rec = rec or {}
     clean = {'op2_offset': op2_offset}.get(key)
     if rec.get(key) is not None and clean is not None:
@@ -167,7 +167,7 @@ def start_value(key, rec, built, cfg):
 
 
 def op1_offset_start(rec, built, machine):
-    """The work offset Orient Part's OP 1 starts at: the job's saved one; G54 for a job built before
+    """The work offset Build Job's OP 1 starts at: the job's saved one; G54 for a job built before
     it was saved; otherwise the machine's."""
     v = (rec or {}).get('op1_offset')
     if v is not None:
@@ -203,7 +203,7 @@ def later_offset_start(n, rec, built, cfg, op1):
 
 
 def op_start(n, field, rec, built, cfg, machine=None):
-    """What Orient Part's OP n 'wcs' or 'offset' starts at: the job's saved choice; else the WCS of
+    """What Build Job's OP n 'wcs' or 'offset' starts at: the job's saved choice; else the WCS of
     the machine its stack is on, and the op's own work offset (OP 2's from Settings, OP 3 G56,
     OP 4 G57 ...)."""
     if field == 'wcs':
@@ -239,7 +239,7 @@ def _op_is_set_up(n, rec, built):
 
 
 def stack_start(key, rec, built, cfg):
-    """The id of the stack Orient Part starts with for 'op1' or 'op2': the job's saved one; None when
+    """The id of the stack Build Job starts with for 'op1' or 'op2': the job's saved one; None when
     it was set up without one; otherwise the Settings default. '' = nothing chosen anywhere."""
     rec = rec or {}
     field = 'stack' if key == 'op1' else 'stack_' + key
@@ -251,7 +251,7 @@ def stack_start(key, rec, built, cfg):
 
 
 def template_start(key, choices, rec, built, cfg):
-    """The template Orient Part starts with for a setup ('op1', 'softjaw', 'op2' ...): the job's saved
+    """The template Build Job starts with for a setup ('op1', 'softjaw', 'op2' ...): the job's saved
     choice (`choices`; none counts too once the job is built with that op); otherwise the Settings
     default, which may be the one used in the last Build (cfg['templates']). OP 3 and up have no default of
     their own: they start with the last one used only when OP 2 does, and otherwise with none."""
@@ -266,7 +266,7 @@ def template_start(key, choices, rec, built, cfg):
 
 
 def prep_start(choices, cfg):
-    """The template Orient Part starts with for Prep: the job's saved choice, else the Settings default."""
+    """The template Build Job starts with for Prep: the job's saved choice, else the Settings default."""
     return (choices or {}).get('prep') or get(cfg)['prep_from']
 
 

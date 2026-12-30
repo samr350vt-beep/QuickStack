@@ -8,7 +8,7 @@ import adsk.core
 
 from .fusion_register import atomic_write_json, forget_shop, load_config, save_config, library_path
 from .library import DEFAULT_PATH, OP2_OFFSETS
-from . import config_file, shop
+from . import backup, config_file, fusion_backup, shop
 from . import defaults as qd
 
 CMD_ID = 'QuickStack_Settings'
@@ -93,6 +93,7 @@ class _Controller(object):
         grp = i.addGroupCommandInput('g_libwhere', 'Where the library is kept')
         grp.isExpanded = False
         g = grp.children
+        self.hub_was = (bool(self.cfg.get('hub_library')), self.cfg.get('hub_library_folder_id'))
         g.addBoolValueInput('hub_library', 'In Fusion (a hub folder every computer can reach)', True, '',
                             bool(self.cfg.get('hub_library')))
         g.addTextBoxCommandInput('hub', 'Hub folder', self.cfg.get('hub_library_folder_name') or 'No folder chosen',
@@ -104,6 +105,13 @@ class _Controller(object):
                                              'or SharePoint). Your current library is copied there if that '
                                              'folder has none yet.', 3, True)
         # 3. What the commands start with, toolpaths and toolbar buttons
+        g.addBoolValueInput('library_backup', 'Back it up to the hub folder once a day', True, '',
+                            bool(self.cfg.get(backup.KEY))).tooltip = (
+            'For a library kept on disk. A copy goes to the hub folder above on days the library has changed. '
+            'QuickStack keeps working from the one on disk.')
+        g.addTextBoxCommandInput('backup_note', '', fusion_backup.last_line() if self.cfg.get(backup.KEY) else
+                                 'Off.', 1, True)
+        self.backup_was = (bool(self.cfg.get(backup.KEY)), self.cfg.get('hub_library_folder_id'))
         self._build_defaults(tabs.addTabCommandInput('t_defaults', 'Defaults').children)
         # 4. Advanced
         g = tabs.addTabCommandInput('t_adv', 'Advanced').children
@@ -139,7 +147,7 @@ class _Controller(object):
             inp.tooltip = tip
             self.def_items[key] = dict((text, k) for k, text in items)
 
-        i.addTextBoxCommandInput('def_note', '', 'What New Job, New From Job and Orient Part start '
+        i.addTextBoxCommandInput('def_note', '', 'What New Job, New From Job and Build Job start '
                                                  'with. A job you already built keeps its own choices.', 2, True)
         g = section('newjob', 'New Job')
         drop(g, 'part_from', 'Part from', [(k, SRC_BY_KEY[k]) for k in qd.PART_FROM], d['part_from'],
@@ -147,24 +155,24 @@ class _Controller(object):
         g = section('newfrom', 'New From Job')
         drop(g, 'newfrom_part_from', 'Part from', [(k, SRC_BY_KEY[k]) for k in qd.NEWFROM_PART_FROM],
              d['newfrom_part_from'], 'New From Job: where the new part comes from.')
-        g = section('orient', 'Orient Part')
+        g = section('orient', 'Build Job')
         drop(g, 'face_is', 'Face is', [(qd.FACE_DOWN, MODE_DOWN), (qd.FACE_UP, MODE_UP)], d['face_is'],
-             'Orient Part: whether the face you pick sits down on the jaws or faces up to the spindle.')
+             'Build Job: whether the face you pick sits down on the jaws or faces up to the spindle.')
         drop(g, 'setups', 'Setups', [(n, str(n)) for n in qd.SETUPS], d['setups'],
-             'Orient Part: how many setups a new job starts with. 1 is OP 1 only, 2 adds OP 2, and so on.')
+             'Build Job: how many setups a new job starts with. 1 is OP 1 only, 2 adds OP 2, and so on.')
         drop(g, 'op2_offset', 'OP 2 offset', list(OP2_OFFSETS), d['op2_offset'],
-             'Orient Part: work offset for OP 2. It starts higher when OP 1 (set in Machine) is on this one or above.')
+             'Build Job: work offset for OP 2. It starts higher when OP 1 (set in Machine) is on this one or above.')
         g.addTextBoxCommandInput('def_wcs_note', '', 'WCS and the OP 1 offset are set on each machine: '
                                                      'click Machine.', 2, True)
         drop(g, 'stock_mode', 'Stock mode', list(MODE_LABELS), d['stock_mode'],
-             'Orient Part: how the stock is sized.')
+             'Build Job: how the stock is sized.')
         from .fusion_machines import _length_units
         clear = g.addValueInput('def_op1_clear_cm', 'OP 1 jaw clearance', _length_units(),
                                 adsk.core.ValueInput.createByReal(d['op1_clear_cm']))
         clear.minimumValue = 0.0
         clear.isMinimumInclusive = True
         clear.tooltip = ('The least room you want between the bottom of the part and the top of the flat OP 1 jaws. '
-                         'Orient Part warns when there is less, on every job.\n'
+                         'Build Job warns when there is less, on every job.\n'
                          'It\'s added to what the jaws grip, and doesn\'t change the stock size. '
                          '0 = warn only when the part sits down between the jaws.')
         relief = g.addValueInput('def_relief_tool_cm', 'Soft jaw relief end mill', _length_units(),
@@ -194,7 +202,7 @@ class _Controller(object):
         self._build_stack_defaults(section('stacks', 'Stacks and templates'), drop, d)
         g = section('toolpaths', 'Toolpaths')
         drop(g, 'generate', 'Generate', list(qd.GENERATE_LABELS), d['generate'],
-             'After Orient Part or Soft Jaws: generate the toolpaths that have never been generated, '
+             'After Build Job or Soft Jaws: generate the toolpaths that have never been generated, '
              'right after you close the result message, or leave them for you to right-click > Generate. '
              'Operations copied by New From Job are never generated: they need re-picking first.')
         g.addTextBoxCommandInput('def_gen_note', '', 'Every Build: only toolpaths that have never been '
@@ -205,7 +213,7 @@ class _Controller(object):
              'else OP 1). Turn the others on with their light bulbs. What you show or hide later stays that way.')
         g = section('notes', 'Setup notes')
         drop(g, 'setup_notes', 'Workholding in setup notes', list(qd.NOTES_LABELS), d['setup_notes'],
-             'Orient Part and Soft Jaws write the stack, plate, vise or chuck and jaws in each setup\'s notes, so '
+             'Build Job and Soft Jaws write the stack, plate, vise or chuck and jaws in each setup\'s notes, so '
              'a post that prints the notes puts them at the top of the program. Your own notes are kept.')
         g = section('milling', 'Milling > Setup buttons')
         g.addTextBoxCommandInput('def_mill_note', '', 'QuickStack buttons to show in Manufacture, on the Milling '
@@ -245,18 +253,18 @@ class _Controller(object):
 
         pick('prep_from', 'Prep template', [(qd.PREP_NONE, ft.NONE), (qd.PREP_FILE, PREP_FILE_LABEL)], templates,
              'Keep the saved template (not found on this computer)',
-             'Orient Part: the toolpath template for a new Prep setup (cuts the dovetail). Pick one from your '
+             'Build Job: the toolpath template for a new Prep setup (cuts the dovetail). Pick one from your '
              'template library, or use a template file.')
         g.addTextBoxCommandInput('prep', 'Template file', self.cfg.get('prep_template') or 'Not set', 2, True)
         g.addBoolValueInput('prep_browse', 'Choose template file…', False, '', False)
         stack('op1_stack', 'OP 1 stack', 'First in the list',
-              'Orient Part: the OP 1 stack a new job starts with, on its machine.')
-        template('op1_template', 'OP 1 template', 'Orient Part: the toolpath template for a new OP 1 setup.')
+              'Build Job: the OP 1 stack a new job starts with, on its machine.')
+        template('op1_template', 'OP 1 template', 'Build Job: the toolpath template for a new OP 1 setup.')
         stack('op2_stack', 'OP 2 stack', '(none)',
-              'Orient Part: the OP 2 stack a job starts with when you set Setups to 2 or more.')
-        template('op2_template', 'OP 2 template', 'Orient Part: the toolpath template for machining the part in '
+              'Build Job: the OP 2 stack a job starts with when you set Setups to 2 or more.')
+        template('op2_template', 'OP 2 template', 'Build Job: the toolpath template for machining the part in '
                                                   'a new OP 2 setup.')
-        template('softjaw_template', 'Jaw cut', 'Orient Part: the toolpath template for cutting the soft jaws, used '
+        template('softjaw_template', 'Jaw cut', 'Build Job: the toolpath template for cutting the soft jaws, used '
                                                 'in the OP2 Softjaws setup.')
 
     # -------------------------------------------------------- shop settings
@@ -335,6 +343,21 @@ class _Controller(object):
             return next((lab for lab, k in self.def_items['prep_from'].items() if k == url), url)
         return path or ('none' if qd.get(self.cfg)['prep_from'] == qd.PREP_NONE else 'not set')
 
+    def _backup_line(self):
+        """What the daily backup does now, for the message. Makes the first one when it was just turned on."""
+        if not self.cfg.get(backup.KEY):
+            return None
+        if self.cfg.get('hub_library'):
+            return 'Library backup: not needed, the library is in Fusion.'
+        if not self.cfg.get('hub_library_folder_id'):
+            return '✖ Library backup: NO HUB FOLDER is chosen, so none is made.'
+        if not backup.on(self.cfg):
+            return 'Library backup: none is made while jobs stay on this computer (never the cloud).'
+        now = (True, self.cfg['hub_library_folder_id'])
+        if now != self.backup_was:
+            fusion_backup.queue(self.cfg, report=True)
+        return 'Library backup: once a day to ' + (self.cfg.get('hub_library_folder_name') or 'the hub folder')
+
     def _read_defaults(self):
         from .dovetail import PREP_SIZES
         out = {}
@@ -390,6 +413,8 @@ class _Controller(object):
                 proj = '?'
             self.cfg['hub_library_folder_name'] = '{} / {}'.format(proj, fold.name)
             self.inputs.itemById('hub').text = self.cfg['hub_library_folder_name']
+        elif inp.id == 'library_backup':
+            self.cfg[backup.KEY] = inp.value
         elif inp.id == 'local_jobs':
             self.cfg['local_jobs'] = inp.value
             self.inputs.itemById('local_note').text = self._local_text()
@@ -447,10 +472,15 @@ class _Controller(object):
                 # this dialog closes, and then reports what it found.
                 save_config(self.cfg)
                 from . import fusion_hublib
+                if self.hub_was != (True, self.cfg['hub_library_folder_id']):
+                    fusion_hublib.start_again(self.cfg, not self.hub_was[0])
                 fusion_hublib.queue_refresh(report=True)
                 msgs.append('Library: in Fusion, {} (syncing after this closes …)'.format(
                     self.cfg['hub_library_folder_name']))
             save_config(self.cfg)
+        line = self._backup_line()
+        if line:
+            msgs.append(line)
         if self.cfg.get('local_jobs'):
             if not self.cfg.get('local_folder'):
                 msgs.append('✖ Jobs stay on this computer, but NO FOLDER is chosen: jobs won\'t be saved until '
@@ -508,7 +538,7 @@ def start(panel, resources):
     clear_command(ui, CMD_ID)
     cd = ui.commandDefinitions.itemById(CMD_ID) or ui.commandDefinitions.addButtonDefinition(
         CMD_ID, 'Settings', 'Where jobs and the library are saved, what New Job, New From Job and '
-                            'Orient Part start with, whether new toolpaths are generated, and '
+                            'Build Job start with, whether new toolpaths are generated, and '
                             'which buttons show in Milling > Setup.',
         os.path.join(resources, 'settings'))
     h = _Created()

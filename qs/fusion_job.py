@@ -1,4 +1,4 @@
-"""New Job and Orient Part commands.
+"""New Job and Build Job commands.
 
 Stage 1: pick a STEP -> new Z-up design with the part in a `Part` component -> orient it on the
 Orient screen -> stock sized by the machine's rule (StockX/Y/Z, FM_Stock) -> job saved.
@@ -180,7 +180,7 @@ def add_work_order(inputs):
     if workorder.root(load_config()) is None:
         return False
     box = inputs.addStringValueInput('work_order', 'Work order', '')
-    box.tooltip = ('The work order number. The first Build in Orient Part makes its folder and saves the job in it. '
+    box.tooltip = ('The work order number. Build Job\'s first Build makes its folder and saves the job in it. '
                    'A folder that is already there is used as it is.')
     return True
 
@@ -268,7 +268,7 @@ def _new_job(source, panel_file, templates=None, seed=None, job_name=None, part_
     work_order: its number, when Settings keeps a folder for each one (the first Build makes it: _save).
     folder_id: the Fusion folder that add-in chose for the job, else the jobs folder from Settings. Only
     for jobs that go to the cloud: it never overrides keeping them on this computer (_save).
-    True when the job was made and Orient Part opened; otherwise the user has been told why not."""
+    True when the job was made and Build Job opened; otherwise the user has been told why not."""
     app, ui = _app(), _ui()
     try:
         lib = open_library()
@@ -309,7 +309,7 @@ def _new_job(source, panel_file, templates=None, seed=None, job_name=None, part_
                 ui.messageBox('Open the design to program first.', 'QuickStack')
                 return
             if design.attributes.itemByName(ATTR, 'job'):
-                ui.messageBox('That is already a QuickStack job. Use Orient Part on it instead.', 'QuickStack')
+                ui.messageBox('That is already a QuickStack job. Use Build Job on it instead.', 'QuickStack')
                 return
             bodies = _source_bodies(design)
             name = job_name or _new_job_name(re.sub(r' v\d+$', '', app.activeDocument.name))   # no version suffix
@@ -429,7 +429,7 @@ def _job_in_place(app, work_order=None, job_name=None):
         ui.messageBox('Open the design to program first.', 'QuickStack')
         return
     if design.attributes.itemByName(ATTR, 'job') or design.attributes.itemByName(ATTR, 'source_name'):
-        ui.messageBox('That is already a QuickStack job. Use Orient Part on it instead.', 'QuickStack')
+        ui.messageBox('That is already a QuickStack job. Use Build Job on it instead.', 'QuickStack')
         return
     root = design.rootComponent
     bodies = [b for b in root.bRepBodies if b.isSolid and b.isVisible]
@@ -982,7 +982,7 @@ class OrientController(object):
         self._dv_visibility()
         if self.adjust:
             if self.saved_o is None:
-                i.addTextBoxCommandInput('err2', '', 'This part hasn\'t been oriented yet. Use Orient Part first.',
+                i.addTextBoxCommandInput('err2', '', 'This part hasn\'t been oriented yet. Use Build Job first.',
                                          2, True)
                 self.cmd.isOKButtonVisible = False
             for key in ('face', 'mode', 'xedge', 'op1_turn', 'g_orient'):
@@ -2206,7 +2206,7 @@ class OrientController(object):
                         # Its saved position isn't kept: the next Orient then places it again, and
                         # Soft Jaws asks for Orient first.
                         left = (' QuickStack tried to move the old one first and it may be out of place: press Undo '
-                                '(Ctrl/Cmd+Z), or fix this and run Orient Part again.')
+                                '(Ctrl/Cmd+Z), or fix this and run Build Job again.')
                     # Keep its saved position so Soft Jaws and the next Orient still know it.
                     if key in old_held and not disturbed:
                         self.held_frames[key] = old_held[key]
@@ -2586,7 +2586,7 @@ class OrientController(object):
             if getattr(self, 'fit_error', None):
                 self._clear_cg()
                 _ui().messageBox('Nothing was built: the selected stack can\'t hold this stock.\n\n{}\n\n'
-                                 'Run Orient Part again and pick a stack that fits.'.format(ex), 'QuickStack')
+                                 'Run Build Job again and pick a stack that fits.'.format(ex), 'QuickStack')
                 return
             if getattr(self, 'op_error', None):
                 self._clear_cg()
@@ -2650,7 +2650,7 @@ class OrientController(object):
             problem = fusion_stack.stack_problem(self.lib, cur_stack)
             if problem:
                 _ui().messageBox('Nothing was changed: the OP 1 stack "{}" can\'t be placed.\n\n{}\n\nThen run '
-                                 'Orient Part again, or pick another stack.'.format(cur_stack['name'], problem),
+                                 'Build Job again, or pick another stack.'.format(cur_stack['name'], problem),
                                  'QuickStack')
                 return
         from . import fusion_move
@@ -2968,7 +2968,7 @@ class OrientController(object):
                     except Exception as ex2:
                         where = '\n⚠ NOT SAVED ({}). Save the job yourself.'.format(ex2)
                 setup_note = ('\n\nSetups were not created: {}\nThe stock and stack are saved. In Manufacture, '
-                              'try Setup > New Setup. If Fusion makes one, delete it and run Orient Part '
+                              'try Setup > New Setup. If Fusion makes one, delete it and run Build Job '
                               'again (click OK) to add the setups.'.format(ex))
             _ui().messageBox('Stock {} × {} × {} on {}.{}{}{}'.format(
                 self._fmt(sx), self._fmt(sy), self._fmt(sz + getattr(dv, 'facing', 0.0)), machine['name'],
@@ -4182,7 +4182,7 @@ class _OrientCreated(adsk.core.CommandCreatedEventHandler):
                         with fusion_setup.executing():
                             ctl.execute()
                     except Exception:
-                        _ui().messageBox('Orient failed:\n' + traceback.format_exc(), 'QuickStack')
+                        _ui().messageBox('Build Job failed:\n' + traceback.format_exc(), 'QuickStack')
 
             class Destroy(adsk.core.CommandEventHandler):
                 def notify(self, a):
@@ -4231,7 +4231,7 @@ _DEFS = [
      _NewJobCreated),
     (NEWFROM_CMD, 'New From Job', 'Start a new part from a job that is already programmed: same machine, '
                                   'stacks, stock settings and operations.', 'newfrom', _NewFromCreated),
-    (ORIENT_CMD, 'Orient Part', 'Orient the part on the machine and size the stock.', 'orient',
+    (ORIENT_CMD, 'Build Job', 'Orient the part on the machine and size the stock.', 'orient',
      _OrientCreated),
     (ADJUST_CMD, 'Adjust Stock', 'Change the stock size or stack of an oriented job, keeping its orientation '
                                  'and toolpaths.', 'adjuststock', _AdjustCreated),

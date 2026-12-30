@@ -1319,7 +1319,7 @@ _last = []          # run after _calls and the fixtures (toolpath generation)
 AGAIN, AGAIN_SECONDS = 'again', 1.0
 DESIGN_WS, CAM_WS = 'FusionSolidEnvironment', 'CAMEnvironment'
 _timer = [None]
-_in_execute = [False]   # Orient Part / Soft Jaws is building (its message may be showing)
+_in_execute = [False]   # Build Job / Soft Jaws is building (its message may be showing)
 _running = [False]      # the queued work is being done (one of its messages may be showing)
 _job_names = {}         # document token -> its name, for the message about a job you left
 
@@ -1493,7 +1493,7 @@ class _Attach(adsk.core.CustomEventHandler):
         if skipped:
             names = sorted({'"{}"'.format(_job_names[t]) if _job_names.get(t) else 'another job' for t in skipped})
             app.userInterface.messageBox('QuickStack did not finish the setups in {}: another document was '
-                                         'showing by then. Open that job and run Orient Part (or Soft Jaws) '
+                                         'showing by then. Open that job and run Build Job (or Soft Jaws) '
                                          'again.'.format(' and '.join(names)), 'QuickStack')
             if not _queued():
                 return

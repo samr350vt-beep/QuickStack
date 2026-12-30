@@ -103,7 +103,7 @@ class _Controller(object):
         t.itemById('b_st_show').tooltip = ('Opens the stack in a new design. A stack with no picture yet gets '
                                            'one, seen from the front-right corner.')
         t.itemById('b_st_pic').tooltip = ('Saves what the 3D view shows right now as this stack\'s picture '
-                                          '(Orient Part shows it under the stack list).\n'
+                                          '(Build Job shows it under the stack list).\n'
                                           'Turn and zoom the view first. Handy in a real job, where the '
                                           'workholding has its colours.')
 

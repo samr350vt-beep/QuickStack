@@ -1,7 +1,7 @@
 """New From Job: program a new part the way an existing job is programmed.
 
 One page: parent job, new job name, orientation (keep the parent's, or re-pick for mirrored parts).
-Build captures the parent's real operations per setup, then runs the normal New Job -> Orient Part
+Build captures the parent's real operations per setup, then runs the normal New Job -> Build Job
 -> Build path with the parent's machine, stacks and stock settings as Orient's defaults. The new
 setups get the parent's operations (never generated) and a list of what to re-pick.
 
@@ -79,7 +79,7 @@ def _open_jobs():
             why = 'QuickStack job'
             out.append((name, doc))
         elif design.attributes.itemByName(ATTR, 'source_name') is not None:
-            why = 'QuickStack job never oriented (run Orient Part on it first)'
+            why = 'QuickStack job never oriented (run Build Job on it first)'
         else:
             why = 'not a QuickStack job'
         trail.step('New From Job: open document {!r}: {}'.format(name, why))
@@ -185,7 +185,7 @@ def created(args):
         for k, (lab, _) in enumerate(saved):
             pj.listItems.add(lab, not jobs and k == 0)
         pj.listItems.add(BROWSE, not jobs and not saved)
-        pj.tooltip = ('The job to copy: an open QuickStack job (it must have been through Orient Part), a '
+        pj.tooltip = ('The job to copy: an open QuickStack job (it must have been through Build Job), a '
                       'job in your local jobs folder, or any job .f3d on this computer. Saved files open '
                       'as a copy; the file is not changed.')
         # The new part: the same three choices as New Job's "Part from".
@@ -217,8 +217,8 @@ def created(args):
         od.listItems.add(NF.KEEP_ORIENTATION, True)
         od.listItems.add(NF.REPICK_ORIENTATION, False)
         od.tooltip = ('Keep the parent\'s: the new part sits the same way (it must be modelled the same '
-                      'way round). Re-pick: Orient Part opens for new face and X picks (mirrored parts).')
-        i.addTextBoxCommandInput('note', '', 'Build opens Orient Part for the new part with '
+                      'way round). Re-pick: Build Job opens for new face and X picks (mirrored parts).')
+        i.addTextBoxCommandInput('note', '', 'Build opens Build Job for the new part with '
                                  'the parent\'s machine, stacks and stock settings. The parent job is not '
                                  'changed.', 3, True)
         state = {'jobs': dict(jobs), 'saved': dict(saved), 'parts': dict(parts), 'files': None,
@@ -329,7 +329,7 @@ def _open_job_file(path=None):
                       'and pick it from the Parent list.'.format(os.path.basename(path)), 'QuickStack')
         return None
     if _job_of(doc) is None:
-        ui.messageBox('{} is not a QuickStack job (no Orient Part settings in it). It was opened as an '
+        ui.messageBox('{} is not a QuickStack job (no Build Job settings in it). It was opened as an '
                       'unsaved copy; close it without saving.'.format(os.path.basename(path)), 'QuickStack')
         return None
     return doc

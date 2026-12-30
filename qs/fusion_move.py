@@ -203,7 +203,7 @@ def jaws_now(design):
     for key in KEYS:
         p = design.userParameters.itemByName(moves.jaws_param(key))
         if p is not None and _slides(design, key):
-            out[key] = (p.value, p.comment == moves.jaws_comment(key, True))
+            out[key] = (p.value, moves.is_soft_gap(p.comment, key))
     return out
 
 
@@ -302,7 +302,7 @@ def _try_hinge(design, key, px, jaws):
         _drop_param(design, moves.jaws_param(key))
         movers = [(o, w) for o, w in zip(pieces, where) if any(o.fullPathName == px[r].fullPathName for r in jaws['slides'])]
         _put(design, group, [o for o, _ in movers], [w for _, w in movers])
-        return ['⚠ {}\'s jaws can\'t be opened with a parameter: {}. Set them in Orient Part.'.format(
+        return ['⚠ {}\'s jaws can\'t be opened with a parameter: {}. Set them in Build Job.'.format(
             'Prep' if key == 'prep' else qo.name(qo.number(key)), ex)]
 
 
@@ -550,7 +550,7 @@ def _link(design, key, shift, base, follow, vals, jaws=None):
         return []
     except Exception as ex:
         trail.step('parameters: {} not linked ({})'.format(key, ex))
-        notes = ['⚠ {} can\'t be moved with parameters: {}. Use Adjust position in Orient Part.'.format(label, ex)]
+        notes = ['⚠ {} can\'t be moved with parameters: {}. Use Adjust position in Build Job.'.format(label, ex)]
         try:
             if key != 'op1':
                 _ground_pieces(design, key)

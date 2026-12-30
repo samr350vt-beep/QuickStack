@@ -1,4 +1,4 @@
-"""Settings > Defaults: what New Job and Orient Part start with."""
+"""Settings > Defaults: what New Job and Build Job start with."""
 import unittest
 
 from qs import defaults as D

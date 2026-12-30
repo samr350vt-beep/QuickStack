@@ -559,7 +559,7 @@ def _cut_jaw(tbm, jaw_proxy, cutters, cusps=(), fillet_r=0.0, bone_r=0.1, notes=
     if not swapped:
         # No new body + Remove fallback any more: setups point at this body, and replacing it
         # leaves them pointing at a removed body (which takes Fusion down).
-        raise RuntimeError('{} could not be cut in place (it isn\'t a copied soft jaw). Run Orient Part '
+        raise RuntimeError('{} could not be cut in place (it isn\'t a copied soft jaw). Run Build Job '
                            'again so the soft jaws are brought in as copies, then Soft Jaws.'.format(name))
     cut_body = native
     if cusps and fillet_r > 0:
@@ -716,7 +716,7 @@ class _Controller(object):
         from . import fusion_move
         job, frames, _ = fusion_move.records(self.design) if self.design else ({}, {}, {})   # with the parameters as they are now
         base = self.lib.stack(job.get('stack_op2'))
-        # With the jaws picked for this job in Orient Part, not just the stack's own.
+        # With the jaws picked for this job in Build Job, not just the stack's own.
         self.stack = with_shift(jc.with_jaws(base, jc.saved(job, 'op2', base)), saved_shift(job, 'op2'))
         self.jaw = self.lib.item(self.stack['jaws']['urn']) if self.stack and self.stack.get('jaws') else None
         self.held = frames.get('op2')
@@ -729,18 +729,18 @@ class _Controller(object):
             return 'Open a QuickStack job first.'
         job = _job(self.design)
         if qo.start_count(job, built=True) < 2:
-            return 'This job has OP 1 only. In Orient Part set Setups to 2 and pick an OP 2 stack first.'
+            return 'This job has OP 1 only. In Build Job set Setups to 2 and pick an OP 2 stack first.'
         if qo.pose(job.get('op2_pose')) != qo.POSE_TOP:
             return ('Soft Jaws cuts the pocket for OP 2 sitting "{}" (the usual flip). This job has OP 2 '
                     'on "{}": cut these jaws by hand.'.format(qo.pose_label(qo.POSE_TOP),
                                                               qo.pose_label(job.get('op2_pose'))))
         if not self.stack:
-            return 'This job has no OP 2 stack. Pick one in Orient Part first.'
+            return 'This job has no OP 2 stack. Pick one in Build Job first.'
         if self.jaw is None or self.jaw['kind'] != nm.SOFT_JAW:
-            return ('OP 2 on the stack "{}" does not use soft jaw blanks in this job. Pick them in Orient Part '
+            return ('OP 2 on the stack "{}" does not use soft jaw blanks in this job. Pick them in Build Job '
                     'first.'.format(self.stack['name']))
         if not self.held:
-            return 'Run Orient Part once with this OP 2 stack, then Soft Jaws.'
+            return 'Run Build Job once with this OP 2 stack, then Soft Jaws.'
         return None
 
     def build(self):
@@ -767,7 +767,7 @@ class _Controller(object):
         V('corner_cl', 'Relief clearance past part corners', self.saved.get('corner_cl_cm', 0.0254))
         V('fillet', 'Fillet where reliefs meet walls', self.saved.get('fillet_cm', 0.0254))
         V('opening', 'Jaw gap when cutting', self.gap).tooltip = (
-            'How far apart the jaws sit when the pocket is cut. Starts at Orient Part\'s Jaw gap; a change here is '
+            'How far apart the jaws sit when the pocket is cut. Starts at Build Job\'s Jaw gap; a change here is '
             'saved there too.')
         i.addIntegerSpinnerCommandInput('slices', 'Sections through the depth', 1, 9, 1, self.saved.get('slices', 3)).tooltip = (
             'QuickStack always looks at the part wherever its shape changes. This adds evenly spaced looks in '
@@ -883,7 +883,7 @@ class _Controller(object):
             # Both jaws share one component: cutting one would cut (or overwrite) the other.
             fusion_move.forget(self.design, 'op2')
             _ui().messageBox('Both soft jaws are the same component here, so they can\'t be cut separately. '
-                             'Run Orient Part again (the jaws are then brought in as separate copies), then '
+                             'Run Build Job again (the jaws are then brought in as separate copies), then '
                              'Soft Jaws.', 'QuickStack Soft Jaws')
             return
         trail.step('soft jaws: cutting the pocket')

@@ -647,7 +647,7 @@ class FusionSide(unittest.TestCase):
             self.assertIn('Zero Point Top Center could not be used', notes[0])
 
     def orient_offsets(self, rec, built, op2_machine):
-        """Offsets Orient Part ends on after OP 2's stack is picked: OP 1 on the rotary (G55)."""
+        """Offsets Build Job ends on after OP 2's stack is picked: OP 1 on the rotary (G55)."""
         import importlib
         from qs import library as L
         J = importlib.import_module('qs.fusion_job')
@@ -680,7 +680,8 @@ class FusionSide(unittest.TestCase):
 
     # ------------------------------------------------------------ Fusion library
 
-    def hub(self, name, ext, listed=True, version=7, same_folder=True, known=True, ours=None):
+    def hub(self, name, ext, listed=True, version=7, same_folder=True, known=True, ours=None,
+            found=True):
         """Refresh the library against a Fusion folder with one file in it; returns (uploaded, library here now)."""
         import importlib
         H = importlib.import_module('qs.fusion_hublib')
@@ -698,7 +699,10 @@ class FusionSide(unittest.TestCase):
         self.write(path + '.base', was)
         self.write(path + '.meta', {'id': 'f1', 'version': 7} if known else {})
         app = MagicMock()
-        app.data.findFileById.return_value = df
+        if found is True:
+            app.data.findFileById.return_value = df
+        else:
+            app.data.findFileById.side_effect = found       # an error, or nothing
         with mock.patch.object(H, 'CACHE', path), mock.patch.object(H, 'META', path + '.meta'), \
                 mock.patch.object(H, 'BASE', path + '.base'), mock.patch.object(H, 'folder', return_value=fold), \
                 mock.patch.object(H, '_app', return_value=app):
@@ -726,6 +730,56 @@ class FusionSide(unittest.TestCase):
         self.assertEqual(self.hub('QuickStack library.json', 'htm', listed=False), (False, ['a']))
         self.assertTrue(self.hub('QuickStack library.json', 'htm', listed=False, same_folder=False)[0])
         self.assertTrue(self.hub('QuickStack library.json', 'htm', listed=False, known=False)[0])   # really empty
+
+    def test_shared_library_that_cannot_be_found_stops_the_upload(self):
+        import importlib
+        H = importlib.import_module('qs.fusion_hublib')
+        for found in (RuntimeError('no connection'), lambda _id: None):
+            with mock.patch.object(H, '_upload') as up:
+                self.assertRaises(H.LostLibrary, self.hub, 'QuickStack library.json', 'htm', listed=False, found=found)
+            up.assert_not_called()
+        self.assertFalse(self.hub('QuickStack library.json', 'htm', found=RuntimeError('x'))[0])  # listed: not needed
+
+    def test_turning_it_on_uploads_this_computers_library_and_says_so(self):
+        """Settings used to say it was uploaded, with 0 fixtures, before anything was."""
+        import importlib
+        H = importlib.import_module('qs.fusion_hublib')
+        disk, cache = os.path.join(self.home, 'disk.json'), os.path.join(self.home, 'hub', 'QuickStack library.json')
+        self.write(disk, {'workholding': {'v': {}}, 'machines': {'m': {}}, 'stacks': {'a': {}, 'b': {}}})
+        cfg, inside = {'library_path': disk, 'hub_library_folder_name': 'Shop'}, []
+        df = MagicMock(id='f1', versionNumber=1, fileExtension='htm')
+        df.name = 'QuickStack library.json'
+        fold, app = MagicMock(id='folder'), MagicMock()
+        fold.dataFiles.asArray.side_effect = lambda: list(inside)
+        fold.uploadFile.side_effect = lambda p: inside.append(df) or MagicMock(
+            uploadState=H.adsk.core.UploadStates.UploadFinished, dataFile=df)
+        with mock.patch.object(H, 'CACHE', cache), mock.patch.object(H, 'META', cache + '.meta'), \
+                mock.patch.object(H, 'BASE', cache + '.base'), mock.patch.object(H, 'folder', return_value=fold), \
+                mock.patch.object(H, '_app', return_value=app):
+            H._refresh(cfg)
+            H._show_report(cfg, None)
+            H._refresh(cfg)
+        self.assertEqual(fold.uploadFile.call_count, 1)
+        said = app.userInterface.messageBox.call_args[0][0]
+        self.assertIn('version 1', said)
+        self.assertIn('1 fixtures, 1 machines and 2 stacks', said)
+
+    def test_turned_on_again_uses_the_library_that_was_in_use(self):
+        import importlib
+        H = importlib.import_module('qs.fusion_hublib')
+        disk, cache = os.path.join(self.home, 'disk.json'), os.path.join(self.home, 'cache.json')
+        with mock.patch.object(H, 'CACHE', cache), mock.patch.object(H, 'META', cache + '.meta'), \
+                mock.patch.object(H, 'BASE', cache + '.base'), mock.patch.object(H, 'BEFORE_ON', cache + '.old'):
+            for newer, turned_on, want in ((disk, True, 'disk'), (cache, True, 'cache'), (disk, False, 'cache')):
+                for p, n in ((disk, 'disk'), (cache, 'cache'), (cache + '.base', 'cache'), (cache + '.meta', 'm')):
+                    self.write(p, {'stacks': {n: {}}})
+                    os.utime(p, (1000, 2000 if p == newer else 1000))
+                H.start_again({'library_path': disk}, turned_on)
+                H._first_copy({'library_path': disk})
+                self.assertEqual(list(H._read(cache)['stacks']), [want])
+                self.assertFalse(os.path.exists(cache + '.meta'))
+                self.assertEqual(os.path.exists(cache + '.base'), want == 'cache')
+            self.assertEqual(list(H._read(cache + '.old')['stacks']), ['cache'])        # nothing thrown away
 
     def test_other_files_are_never_taken_for_the_library(self):
         for name, ext in (('QuickStack library backup.json', 'json'), ('QuickStack library', 'f3d')):

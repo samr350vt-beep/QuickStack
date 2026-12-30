@@ -190,6 +190,12 @@ def icon_softjaws(d):
                   width=int(2 * u))
 
 
+def icon_reload(d):
+    # Two arrows chasing each other round.
+    arc_arrow(d, 32, 32, 20, 190, 310, BLUE, width=6, head=14)
+    arc_arrow(d, 32, 32, 20, 10, 130, BLUE, width=6, head=14)
+
+
 def icon_post(d):
     # A program page going into a folder.
     rect(d, 14, 4, 42, 34, WHITE)
@@ -198,7 +204,7 @@ def icon_post(d):
     poly(d, [(4, 26), (22, 26), (27, 32), (60, 32), (60, 58), (4, 58)], GOLD)
 
 
-ICONS = {'post': icon_post, 'softjaws': icon_softjaws, 'help': icon_help, 'rig': icon_rig, 'register': icon_register, 'machine': icon_machine, 'stack': icon_stack,
+ICONS = {'reload': icon_reload, 'post': icon_post, 'softjaws': icon_softjaws, 'help': icon_help, 'rig': icon_rig, 'register': icon_register, 'machine': icon_machine, 'stack': icon_stack,
          'newjob': icon_newjob, 'orient': icon_orient, 'adjuststock': icon_adjuststock, 'library': icon_library,
          'newfrom': icon_newfrom, 'settings': icon_settings}
 

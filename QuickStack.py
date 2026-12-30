@@ -15,7 +15,7 @@ if _HERE not in sys.path:
 for _name in [m for m in sys.modules if m == 'qs' or m.startswith('qs.')]:
     del sys.modules[_name]
 
-from qs import fusion_rig, fusion_register, fusion_machines, fusion_job, fusion_softjaw, fusion_post, fusion_settings, fusion_manage, fusion_help  # noqa: E402
+from qs import fusion_rig, fusion_register, fusion_machines, fusion_job, fusion_softjaw, fusion_post, fusion_settings, fusion_manage, fusion_help, fusion_reload  # noqa: E402
 
 WORKSPACE = 'FusionSolidEnvironment'
 EXTRA_WORKSPACES = ('CAMEnvironment',)   # same buttons in Manufacture (Orient ends there)
@@ -92,6 +92,7 @@ def _build():
     fusion_machines.start(setup, RESOURCES)
     fusion_manage.start(setup, RESOURCES)
     fusion_settings.start(setup, RESOURCES)
+    fusion_reload.start(setup, RESOURCES)
     # Mirror the buttons into the other workspaces (controls only: one set of handlers).
     for ws_id in EXTRA_WORKSPACES:
         for which, panel in ((JOB_PANEL, job), (SETUP_PANEL, setup)):
@@ -127,6 +128,23 @@ def _safe_build(where):
         return
     _start_save_guard()
     _check_install_folder()
+    _say_reloaded()
+
+
+def _say_reloaded():
+    """After the Reload button: back to the QuickStack tab, and which version is running now."""
+    try:
+        import quickstack_reload
+        if quickstack_reload.just_reloaded():
+            from qs import __version__
+            ui = adsk.core.Application.get().userInterface
+            tab, _ = _panel(False, ui.activeWorkspace.id)       # Fusion went to another tab when this one was taken down
+            if tab:
+                tab.activate()
+            ui.messageBox(
+                'QuickStack {} is running.'.format(__version__), 'QuickStack')
+    except Exception:
+        _log('reload message failed:\n' + traceback.format_exc())
 
 
 def _start_save_guard():
@@ -218,6 +236,7 @@ def stop(context):
         _, job = _panel(False, which=JOB_PANEL)
         _, setup = _panel(False, which=SETUP_PANEL)
         tab, old = _panel(False)
+        fusion_reload.stop(setup)
         fusion_manage.stop(setup)
         fusion_help.stop(job)
         fusion_settings.stop(setup)

@@ -58,11 +58,6 @@ class OrientationTests(unittest.TestCase):
         self.assertEqual(o.IDENTITY.turned(4).rows, o.IDENTITY.rows)
         self.assertEqual(o.IDENTITY.turned(-1).rows, o.IDENTITY.turned(3).rows)
 
-    def test_flip(self):
-        r = o.IDENTITY.flipped()
-        self.assertTrue(close(r.apply((0, 0, 1)), (0, 0, -1)))
-        self.assertEqual(r.flipped().rows, o.IDENTITY.rows)
-
     def test_matrix16(self):
         m = o.IDENTITY.turned(1).matrix16((1, 2, 3))
         self.assertEqual(len(m), 16)

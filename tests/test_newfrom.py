@@ -48,6 +48,11 @@ class SeedTests(unittest.TestCase):
         self.assertIn('orientation', N.build_seed(PARENT, 'P', True, {}))
         self.assertNotIn('orientation', N.build_seed(PARENT, 'P', False, {}))
 
+    def test_op1_turn_goes_with_the_orientation(self):
+        parent = dict(PARENT, op1_turn=90)
+        self.assertEqual(N.build_seed(parent, 'P', True, {})['op1_turn'], 90)
+        self.assertNotIn('op1_turn', N.build_seed(parent, 'P', False, {}))
+
     def test_repick_notes(self):
         s = N.build_seed(PARENT, 'Part-100', True, {'op1': ['2D Contour1: Geometry'], 'op2': []})
         self.assertEqual(N.repick_notes(s, 'op2'), [])

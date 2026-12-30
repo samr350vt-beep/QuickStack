@@ -9,8 +9,8 @@ from html.parser import HTMLParser
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(ROOT, 'help', 'index.html')
 VOID = {'meta', 'img', 'input', 'br', 'link', 'hr'}
-# Icon folder of each button -> where the help explains it (Turn and Flip are Orient Part's own buttons).
-NOT_COMMANDS = {'help', 'flip', 'turn_l', 'turn_r'}
+# Icon folder of each button -> where the help explains it.
+NOT_COMMANDS = {'help'}
 
 
 class _Page(HTMLParser):

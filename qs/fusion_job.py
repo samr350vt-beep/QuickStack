@@ -155,17 +155,16 @@ JAW_IDS = tuple(suffix for suffix, _ in JAW_LISTS) + ('_jr',)
 JOB_ONLY = '\nStarts as the stack has it. A change here is for this job only: the stack in the library stays as it is.'
 
 
-def add_op_heading(inputs, key, label):
-    """A line across the dialog with the op's name in bold under it. Fusion can't bold an input's own label."""
+def add_op_stack(inputs, key, name, style):
+    """A line across the dialog, then the op's stack list with the op's name in its label ("OP 1 stack")."""
     inputs.addSeparatorCommandInput('line_' + key)
-    inputs.addTextBoxCommandInput('head_' + key, '', '<b>{}</b>'.format(label.upper()), 1, True).isFullWidth = True
+    return inputs.addDropDownCommandInput('stack' if key == 'op1' else 'stack_' + key, name + ' stack', style)
 
 
-def show_op_heading(inputs, key, on):
-    for k in ('line_', 'head_'):
-        inp = inputs.itemById(k + key)
-        if inp is not None:
-            inp.isVisible = on
+def show_op_line(inputs, key, on):
+    inp = inputs.itemById('line_' + key)
+    if inp is not None:
+        inp.isVisible = on
 
 
 def add_work_order(inputs):
@@ -593,8 +592,7 @@ class OrientController(object):
         self.part = _top_occ(self.design, PART_NAME) if self.design else None
         self.lib = open_library()
         self.machines = {m['name']: m for m in self.lib.machine_list()}
-        self.turns = 0
-        self.flipped = False
+        self.saved_turn = 0                  # OP 1's Turn (quarter turns) already in the saved orientation
         self.cg = None
         self.um = self.design.unitsManager if self.design else None
         self._manual = set()                 # Fixed size fields the user typed (the rest follow the part)
@@ -635,11 +633,9 @@ class OrientController(object):
         edge.addSelectionFilter('LinearEdges')
         edge.setSelectionLimits(0, 1)
 
-        res = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'resources')
-        # Plain buttons (not check boxes) fire inputChanged on every click.
-        i.addBoolValueInput('turn_l', 'Turn ↺', False, os.path.join(res, 'turn_l'), False).tooltip = 'Turn 90° left'
-        i.addBoolValueInput('turn_r', 'Turn ↻', False, os.path.join(res, 'turn_r'), False).tooltip = 'Turn 90° right'
-        i.addBoolValueInput('flip', 'Flip', False, os.path.join(res, 'flip'), False).tooltip = 'Flip the part over'
+        turn1 = i.addDropDownCommandInput('op1_turn', 'Turn', dd)        # filled below, once the job is read
+        turn1.tooltip = ('Spin the part on the jaws (counter-clockwise, seen from the spindle). 90° and 270° '
+                         'make the jaws grip its other two sides; 180° turns it end for end.')
 
         i = root_inputs.addGroupCommandInput('g_hold', 'Machine, stacks and templates').children
         names = sorted(self.machines)
@@ -677,6 +673,10 @@ class OrientController(object):
                     '{}={}'.format(k, self.last_rec.get(k)) for k in
                     ('machine_name', 'stack_name', 'stack_prep', 'stack_op2', 'op_count', 'op1_grip', 'dv_pct',
                      'ops')))
+        if self.saved_o is not None:
+            self.saved_turn = qo.quarter_turns(self.last_rec.get('op1_turn'))
+        for q in range(4):
+            turn1.listItems.add(qo.turn_label(q), q == self.saved_turn)
         if last_machine not in names:                          # a new job: the default OP 1 stack's machine
             last_machine = qd.start_machine({m['id']: n for n, m in self.machines.items()}, self.lib.stacks,
                                             self.qs_cfg) or names[0]
@@ -768,8 +768,7 @@ class OrientController(object):
             i.addDropDownCommandInput(k + '_jn', 'Number of jaws', dd).tooltip = \
                 'How many jaws the chuck runs.' + JOB_ONLY
 
-        add_op_heading(i, 'prep', 'Prep')
-        i.addDropDownCommandInput('stack_prep', 'Stack', dd).tooltip = 'Prep stack (holds the raw block)'
+        add_op_stack(i, 'prep', 'Prep', dd).tooltip = 'Prep stack (holds the raw block)'
         fusion_pictures.add_input(i, 'pic_prep')
         jaw_inputs('prep', 'Prep')
         prep_ops = self.seeded and (self.last_rec.get('ops') or {}).get('prep')
@@ -790,8 +789,7 @@ class OrientController(object):
                       'Settings. Its operations are resized to this dovetail. It\'s added when QuickStack first '
                       'fills Prep; operations already there are kept.')
         shift_inputs('prep', 'Prep')
-        add_op_heading(i, 'op1', 'OP 1')
-        i.addDropDownCommandInput('stack', 'Stack', dd).tooltip = 'OP 1 stack'
+        add_op_stack(i, 'op1', 'OP 1', dd).tooltip = 'OP 1 stack'
         fusion_pictures.add_input(i, 'pic_op1')
         jaw_inputs('op1', 'OP 1')
         tpl_dd('op1', 'Template')
@@ -821,8 +819,7 @@ class OrientController(object):
         shift_inputs('op1', 'OP 1')
         for n in range(2, qo.MAX_OPS + 1):
             k = qo.key(n)
-            add_op_heading(i, k, qo.name(n))
-            i.addDropDownCommandInput('stack_' + k, 'Stack', dd).tooltip = \
+            add_op_stack(i, k, qo.name(n), dd).tooltip = \
                 '{} stack (holds the part on the side picked below)'.format(qo.name(n))
             fusion_pictures.add_input(i, 'pic_' + k)
             jaw_inputs(k, qo.name(n))
@@ -951,7 +948,7 @@ class OrientController(object):
                 i.addTextBoxCommandInput('err2', '', 'This part hasn\'t been oriented yet. Use Orient Part first.',
                                          2, True)
                 self.cmd.isOKButtonVisible = False
-            for key in ('face', 'mode', 'xedge', 'turn_l', 'turn_r', 'flip', 'g_orient'):
+            for key in ('face', 'mode', 'xedge', 'op1_turn', 'g_orient'):
                 i.itemById(key).isVisible = False
         trail.step('dialog built')
         return True
@@ -1086,7 +1083,7 @@ class OrientController(object):
         sp = self.inputs.itemById('stack_prep')
         if sp is not None:
             sp.isVisible = dove
-            show_op_heading(self.inputs, 'prep', dove)
+            show_op_line(self.inputs, 'prep', dove)
         tp = self.inputs.itemById('tpl_prep')
         if tp is not None:
             tp.isVisible = kind == nm.GRIP_DOVETAIL    # that template is for dovetail vise jaws
@@ -1335,7 +1332,7 @@ class OrientController(object):
         for n in range(2, qo.MAX_OPS + 1):
             k = qo.key(n)
             on = n <= count
-            show_op_heading(i, k, on)
+            show_op_line(i, k, on)
             for fid in ('stack_' + k, k + '_pose', k + '_xedge', k + '_turn', k + '_wcs', k + '_offset'):
                 i.itemById(fid).isVisible = on
             i.itemById(k + '_face').isVisible = on and self._op_pose(k) == qo.POSE_FACE
@@ -1561,7 +1558,7 @@ class OrientController(object):
             base = getattr(self, 'saved_o', None)
             if base is not None:
                 # Re-orienting a job: start from how it sits now; an edge pick only changes X.
-                o = base
+                o = base.turned(-self.saved_turn)           # Turn is added again below
                 if x_dir is not None:
                     try:
                         o = om.from_picks(up=base.z_p, x_dir=x_dir)
@@ -1581,10 +1578,7 @@ class OrientController(object):
                 o = om.from_picks(down=down, up=up, x_dir=x_dir)
             except om.OrientationError as ex:
                 o, msg = om.from_picks(down=down, up=up), str(ex)
-        o = o.turned(self.turns)
-        if self.flipped:
-            o = o.flipped()
-        return o, msg
+        return o.turned(self._op_turn('op1')), msg
 
     def _pick_vector(self, sel, kind, inv):
         """Part-space normal of a picked face (kind 'face') or direction of a picked edge ('edge').
@@ -2335,13 +2329,7 @@ class OrientController(object):
     # ---------------------------------------------------------- events
 
     def changed(self, inp):
-        if inp.id == 'turn_l':
-            self.turns += 1
-        elif inp.id == 'turn_r':
-            self.turns -= 1
-        elif inp.id == 'flip':
-            self.flipped = not self.flipped
-        elif inp.id in ('stock_mode', 'cyl_axis'):
+        if inp.id in ('stock_mode', 'cyl_axis'):
             self._stock_visibility()
         elif inp.id in ('fx', 'fy', 'fz', 'cdia', 'clen') or inp.id.endswith('_gap'):
             # Typed by the user (not QuickStack's own fill): keep it. 0 goes back to following the part.
@@ -2402,17 +2390,15 @@ class OrientController(object):
             # Ticked or not, the box is empty: forget any edge remembered from earlier in this
             # dialog, so the tick box decides (saved edge or the usual way round).
             self.__dict__.setdefault('_op_picks', {}).pop((inp.id[:-len('_xkeep')], 'edge'), None)
-        elif inp.id in ('face', 'xedge', 'mode'):
-            self.turns, self.flipped = 0, False   # new picks start a fresh orientation
-            if inp.id == 'face':
-                # Like Fusion's own commands: once the face is picked, go straight to X along.
-                try:
-                    face = adsk.core.SelectionCommandInput.cast(inp)
-                    edge = self.inputs.itemById('xedge')
-                    if face.selectionCount == 1 and edge.selectionCount == 0:
-                        edge.hasFocus = True
-                except Exception:
-                    pass
+        elif inp.id == 'face':
+            # Like Fusion's own commands: once the face is picked, go straight to X along.
+            try:
+                face = adsk.core.SelectionCommandInput.cast(inp)
+                edge = self.inputs.itemById('xedge')
+                if face.selectionCount == 1 and edge.selectionCount == 0:
+                    edge.hasFocus = True
+            except Exception:
+                pass
         self.refresh()
 
     def refresh(self):
@@ -2613,7 +2599,7 @@ class OrientController(object):
                'stock_spec': self._stock_spec(),
                'op1_grip': 'edge' if self._grip().get('edge_of') == 'dovetail' else 'dovetail',
                'dv_pct': self.inputs.itemById('dvpct').value,
-               'op1_offset': self._op1_offset(),
+               'op1_offset': self._op1_offset(), 'op1_turn': qo.TURNS[self._op_turn('op1')],
                'op_count': self._op_count()}
         # Every op's fields, also past the count: lowering Setups and raising it again brings them back.
         for k in qo.all_later_keys():

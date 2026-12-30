@@ -59,6 +59,7 @@ def build_seed(parent_job, parent_name, keep_orientation, repick, seed_id=None, 
     seed = {k: parent_job[k] for k in CARRY if k in parent_job}
     if keep_orientation and parent_job.get('orientation'):
         seed['orientation'] = parent_job['orientation']
+        seed['op1_turn'] = parent_job.get('op1_turn')        # how much of it is OP 1's Turn
     seed['parent'] = parent_name
     seed['id'] = seed_id or uuid.uuid4().hex[:12]
     seed['repick'] = {k: list(v) for k, v in (repick or {}).items() if v}

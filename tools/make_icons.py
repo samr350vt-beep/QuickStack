@@ -160,25 +160,6 @@ def icon_settings(d):
     d.ellipse([(cx - 8) * u, (cy - 8) * u, (cx + 8) * u, (cy + 8) * u], fill=GOLD, outline=OUTLINE, width=LW)
 
 
-def icon_turn(d, left):
-    block(d, 22, 40, 18, 14, 6)                                         # part
-    arc_arrow(d, 32, 40, 22, 195, 345, BLUE, width=6, head=13, ccw=left)   # over the top
-
-
-def icon_turn_l(d):
-    icon_turn(d, True)
-
-
-def icon_turn_r(d):
-    icon_turn(d, False)
-
-
-def icon_flip(d):
-    block(d, 4, 46, 18, 10, 5)                                          # part, right way up
-    block(d, 40, 46, 18, 10, 5, top=GOLD_D, front=GOLD, side=GOLD_D)    # part, flipped over
-    arc_arrow(d, 33, 42, 19, 190, 350, BLUE, width=5.5, head=12)       # left over right
-
-
 def icon_rig(d):
     vise(d, 4, 34, scale=0.8)                                   # workholding
     ox, oy = 30, 30                                            # an FM_ joint origin triad on it
@@ -219,7 +200,7 @@ def icon_post(d):
 
 ICONS = {'post': icon_post, 'softjaws': icon_softjaws, 'help': icon_help, 'rig': icon_rig, 'register': icon_register, 'machine': icon_machine, 'stack': icon_stack,
          'newjob': icon_newjob, 'orient': icon_orient, 'adjuststock': icon_adjuststock, 'library': icon_library,
-         'newfrom': icon_newfrom, 'settings': icon_settings, 'turn_l': icon_turn_l, 'turn_r': icon_turn_r, 'flip': icon_flip}
+         'newfrom': icon_newfrom, 'settings': icon_settings}
 
 SIZES = (('16x16.png', 16), ('32x32.png', 32), ('16x16@2x.png', 32), ('32x32@2x.png', 64))
 

@@ -90,10 +90,6 @@ class Orientation(object):
             x, y = neg(y), x
         return Orientation(x, y, self.z_p)
 
-    def flipped(self):
-        """Turn the part upside down about world X (top becomes bottom, Y reverses)."""
-        return Orientation(self.x_p, neg(self.y_p), neg(self.z_p))
-
     def is_identity(self):
         return self.rows == ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 

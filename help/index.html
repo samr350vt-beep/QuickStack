@@ -679,7 +679,7 @@
       <li><b>Jaws grip (for jaws not measured)</b>: how much of the bottom of the stock flat jaws hold (.200" to start with). Only used for the <a href="#orient-build">warning in Orient Part</a>, and only until the jaw is <a href="#register-jaw">measured</a>. 0 turns it off for those jaws.</li>
       <li><b>Fusion machine</b>: from your machine library. Every setup gets it, so simulation, 3+2 tool angles and the post use the real machine.</li>
     </ul>
-    <details class="sub" id="machine-wcs" data-find="origin zero x0 y0 z0 g54 pallet table model box point stock top">
+    <details class="sub" id="machine-wcs" data-find="origin zero x0 y0 z0 g54 pallet table model box point stock top bottom">
       <summary>WCS defaults, OP 1 offset and soft jaw zero</summary>
       <div>
         <p>Where new setups on this machine put X0 Y0 Z0. Pick one for <b>OP 1 WCS default</b> and one for <b>OP 2 WCS default</b>:</p>
@@ -687,12 +687,14 @@
           <li><b>Table Top Center</b>: the point where the stack's bottom plate sits on the machine (its <code>FM_PlateMount</code>). A vise bolted straight to the table uses its <code>FM_Bottom</code>. With no stack, Model Top Center is used.</li>
           <li><b>Zero Point Top Center</b>: the top center of the zero-point plate (its <code>FM_WCS</code>), or of the adapter plate when the stack has no zero-point plate. Use it when your work offset is set on top of the plate. With no stack, Model Top Center is used.</li>
           <li><b>Model Top Center</b>: the model box point, center of the part's side that faces the spindle in that op.</li>
+          <li><b>Model Bottom Center</b> (OP 1 only): the center of the part's side that sits down.</li>
+          <li><b>Stock Top Center</b> and <b>Stock Bottom Center</b> (OP 1 only): the center of the top or bottom of the stock.</li>
         </ul>
         <p><b>OP 1 offset</b> is the work offset new jobs on this machine start OP 1 with (G54 unless you change it). You can pick another for one job in Orient Part. OP 2 and later start on the next ones up: with OP 1 on G55, OP 2 starts on G56.</p>
-        <p><b>Soft jaw cutting WCS</b> is where the OP2 Softjaws setup puts its zero: <b>Top center of the jaws</b> (pick its offset yourself), or <b>Same zero and offset as OP 1</b> for an offset that stays on the plate. The second one needs OP 1 WCS on the zero point or table: a zero on OP 1's part is gone once the soft jaw vise is on.</p>
+        <p><b>Soft jaw cutting WCS</b> is where the OP2 Softjaws setup puts its zero: <b>Top center of the jaws</b> (pick its offset yourself), or <b>Same zero and offset as OP 1</b> for an offset that stays on the plate. The second one needs OP 1 WCS on the zero point or table: a zero on OP 1's part or stock is gone once the soft jaw vise is on.</p>
         <p>It's saved with the machine in the library, so every computer that shares the library gets it. Orient Part's Result shows OP 1's before you click Build. OP 2 and later start at the default of the machine their stack is on, and can be changed in <a href="#orient-op2">Orient Part</a> for one job.</p>
         <p>X, Y and Z point the way the stack's plate does, so the stack sits the right way round on the machine. OP 2's stack is turned over, so its X is reversed. With no stack, OP 1 uses the job's own axes, and OP 2 those flipped left over right.</p>
-        <p>It's set when a setup is first made. A setup that already exists keeps the WCS it has, but one on the table or plate follows the stack when you change it. A machine or job that still says Stock Top, Stock Bottom or Model Bottom Center keeps it until you pick one of these.</p>
+        <p>It's set when a setup is first made. A setup that already exists keeps the WCS it has, but one on the table or plate follows the stack when you change it. An OP 2 that still says Model Bottom Center keeps it until you pick another.</p>
       </div>
     </details>
     <details class="sub" id="machine-attach" data-find="simulation table part attach point">

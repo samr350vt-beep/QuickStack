@@ -607,7 +607,7 @@ class FusionSide(unittest.TestCase):
     def test_op1_wcs_box_point(self):
         from qs import library as L
         for choice, want in ((L.WCS_MODEL_TOP, ('model', 'top')), (L.WCS_STOCK_TOP, ('stock', 'top')),
-                             (L.WCS_STOCK_BOTTOM, ('stock', 'bottom'))):
+                             (L.WCS_STOCK_BOTTOM, ('stock', 'bottom')), (L.WCS_MODEL_BOTTOM, ('model', 'bottom'))):
             with mock.patch.object(self.U, '_origin_box') as box, mock.patch.object(self.U, '_wcs'):
                 self.U._place_wcs(MagicMock(), choice, None, False, [], None)
             self.assertEqual(box.call_args[0][1:3], want)

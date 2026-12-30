@@ -109,14 +109,15 @@ class WcsDialogs(FusionStandIn):
         lib.load()
         return {m['name']: m['wcs'] for m in lib.machines.values()}
 
-    TWO = ['Table Top Center', 'Zero Point Top Center', 'Model Top Center']
+    LATER = ['Table Top Center', 'Zero Point Top Center', 'Model Top Center']
+    OP1 = LATER + ['Model Bottom Center', 'Stock Top Center', 'Stock Bottom Center']
 
     def test_each_machine_has_its_own_defaults(self):
         self.config()
         self.machine(None)
         c = self.machine_dialog('DVF')
-        self.assertEqual(self.names(c, 'wcs_op1'), (self.TWO, 'Model Top Center'))
-        self.assertEqual(self.names(c, 'wcs_op2'), (self.TWO, 'Table Top Center'))
+        self.assertEqual(self.names(c, 'wcs_op1'), (self.OP1, 'Model Top Center'))
+        self.assertEqual(self.names(c, 'wcs_op2'), (self.LATER, 'Table Top Center'))
         c.inputs.itemById('wcs_op1').pick('Table Top Center')
         c.inputs.itemById('wcs_op2').pick('Model Top Center')
         c.execute()
@@ -126,13 +127,27 @@ class WcsDialogs(FusionStandIn):
         self.assertEqual(self.on_disk(), {'DVF': {'op1': L.WCS_PALLET, 'op2': L.WCS_MODEL_TOP},
                                           'HMC': {'op1': L.WCS_MODEL_TOP, 'op2': L.WCS_PALLET}})
 
-    def test_an_older_choice_stays_until_changed(self):
+    def test_op1_on_the_stock_or_the_parts_bottom(self):
         self.config()
-        self.machine(L.WCS_STOCK_TOP)
+        self.machine(None)
+        for k in (L.WCS_STOCK_TOP, L.WCS_STOCK_BOTTOM, L.WCS_MODEL_BOTTOM):
+            c = self.machine_dialog('DVF')
+            c.inputs.itemById('wcs_op1').pick(L.WCS_LABELS[k])
+            c.execute()
+            self.assertEqual(self.on_disk()['DVF']['op1'], k)
+            self.assertEqual(self.names(self.machine_dialog('DVF'), 'wcs_op1'), (self.OP1, L.WCS_LABELS[k]))
+
+    def test_an_older_op2_choice_stays_until_changed(self):
+        self.config()
+        self.machine(None)
+        lib = Library(self.lib_path)
+        lib.load()
+        lib.save_machine('DVF', machine_id=lib.machine_list()[0]['id'], wcs={'op2': L.WCS_MODEL_BOTTOM})
+        lib.save()
         c = self.machine_dialog('DVF')
-        self.assertEqual(self.names(c, 'wcs_op1'), (self.TWO + ['Stock Top Center'], 'Stock Top Center'))
+        self.assertEqual(self.names(c, 'wcs_op2'), (self.LATER + ['Model Bottom Center'], 'Model Bottom Center'))
         c.execute()
-        self.assertEqual(self.on_disk()['DVF']['op1'], L.WCS_STOCK_TOP)
+        self.assertEqual(self.on_disk()['DVF']['op2'], L.WCS_MODEL_BOTTOM)
 
     def test_settings_has_none_but_keeps_what_was_saved(self):
         self.config(defaults={'op1_wcs': L.WCS_PALLET, 'op2_wcs': L.WCS_MODEL_BOTTOM})

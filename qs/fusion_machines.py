@@ -9,7 +9,7 @@ import adsk.fusion
 
 from . import names as nm
 from . import defaults as qd
-from .library import (Library, LibraryError, OP1_WCS_OLD, OP2_WCS_OLD, WCS_LABELS, wcs_choices, WORK_OFFSETS, OP1_OFFSET,
+from .library import (Library, LibraryError, OP1_WCS, OP2_WCS_OLD, WCS_LABELS, wcs_choices, WORK_OFFSETS, OP1_OFFSET,
                       SOFTJAW_ZEROS, SOFTJAW_ZERO_JAWS, SOFTJAW_ZERO_OP1, PLATE_WCS_CHOICES,
                       machine_op1_offset, machine_softjaw_zero, offset_label)
 from .orient import StockRule
@@ -206,16 +206,18 @@ class MachineController(object):
             self.fusion_machines = fusion_machinelib.list_machines()
         except Exception:
             self.fusion_machines = []
-        for key, label, tip in (
-                ('op1', 'OP 1 WCS default', 'Where new OP 1 setups on this machine put X0 Y0 Z0.\n'),
+        for key, label, tip, more in (
+                ('op1', 'OP 1 WCS default', 'Where new OP 1 setups on this machine put X0 Y0 Z0.\n',
+                 'Model Bottom Center: the center of the part\'s side that sits down.\n'
+                 'Stock Top Center / Stock Bottom Center: the center of the top or bottom of the stock.\n'),
                 ('op2', 'OP 2 WCS default', 'Where OP 2 and later start in Orient Part when their stack is on this '
-                                            'machine. You can change it there for one job.\n')):
+                                            'machine. You can change it there for one job.\n', '')):
             _label_above(i, 'wcs_' + key, label)
             dd = _wide(i.addDropDownCommandInput('wcs_' + key, '', adsk.core.DropDownStyles.TextListDropDownStyle))
             dd.tooltip = tip + ('Table Top Center: where the stack\'s bottom plate sits on the machine (its FM_PlateMount).\n'
                                 'Zero Point Top Center: the top center of the zero-point plate (its FM_WCS).\n'
                                 'Model Top Center: the model box point, center of the part\'s side that faces '
-                                'the spindle.\n'
+                                'the spindle.\n' + more +
                                 'Setups that already exist are not changed.')
         _label_above(i, 'op1_offset', 'OP 1 offset (work offset new jobs start with)')
         dd = _wide(i.addDropDownCommandInput('op1_offset', '', adsk.core.DropDownStyles.TextListDropDownStyle))
@@ -260,8 +262,9 @@ class MachineController(object):
             cur = KEEP_MACHINE
         _fill(i.itemById('fusion_machine'), labels, cur)
         cfg = load_config()
-        for key, now, old in (('op1', qd.op1_wcs(m, cfg), OP1_WCS_OLD), ('op2', qd.later_wcs(m, cfg), OP2_WCS_OLD)):
-            _fill(i.itemById('wcs_' + key), [WCS_LABELS[k] for k in wcs_choices(now, old)], WCS_LABELS[now])
+        later = qd.later_wcs(m, cfg)
+        for key, now, choices in (('op1', qd.op1_wcs(m, cfg), OP1_WCS), ('op2', later, wcs_choices(later, OP2_WCS_OLD))):
+            _fill(i.itemById('wcs_' + key), [WCS_LABELS[k] for k in choices], WCS_LABELS[now])
         _fill(i.itemById('op1_offset'), [lab for _, lab in WORK_OFFSETS], offset_label(machine_op1_offset(m)))
         _fill(i.itemById('softjaw_zero'), [lab for _, lab in SOFTJAW_ZEROS],
               dict(SOFTJAW_ZEROS)[machine_softjaw_zero(m)])

@@ -129,13 +129,14 @@ def stack_signature(stack, holder=None):
 
 # Where new setups put their WCS: set on each Machine, one choice for OP 1 and one OP 2 starts at (each
 # later op can be changed per job in Orient): the machine's table, the zero-point plate or the part's box.
+# OP 1 can also use the stock's box, or the bottom of the part's.
 # 'Top' is always the side toward the spindle in that op, 'bottom' the side down on the jaws.
 WCS_MODEL_TOP = 'model_top'        # the part's box, top center
 WCS_STOCK_TOP = 'stock_top'        # stock box, top center
 WCS_PALLET = 'pallet'              # where the stack sits on the machine: the plate's FM_PlateMount
 WCS_PLATE_TOP = 'plate_top'        # top center of the zero-point plate: its FM_WCS
 WCS_STOCK_BOTTOM = 'stock_bottom'  # stock box, bottom center
-WCS_MODEL_BOTTOM = 'model_bottom'  # OP 2, 0.41 to 0.44.0: the part's side down on the jaws, center
+WCS_MODEL_BOTTOM = 'model_bottom'  # the part's side down on the jaws, center (OP 2: only jobs from 0.41 to 0.44.0)
 WCS_LABELS = {WCS_MODEL_TOP: 'Model Top Center',
               WCS_STOCK_TOP: 'Stock Top Center',
               WCS_PLATE_TOP: 'Zero Point Top Center',
@@ -143,8 +144,8 @@ WCS_LABELS = {WCS_MODEL_TOP: 'Model Top Center',
               WCS_STOCK_BOTTOM: 'Stock Bottom Center',
               WCS_MODEL_BOTTOM: 'Model Bottom Center'}
 WCS_CHOICES = (WCS_PALLET, WCS_PLATE_TOP, WCS_MODEL_TOP)
+OP1_WCS = WCS_CHOICES + (WCS_MODEL_BOTTOM, WCS_STOCK_TOP, WCS_STOCK_BOTTOM)
 # No longer offered, but a job or machine that has one keeps it until someone picks another.
-OP1_WCS_OLD = (WCS_STOCK_TOP, WCS_STOCK_BOTTOM)
 OP2_WCS_OLD = (WCS_MODEL_BOTTOM,)
 OP1_WCS_DEFAULT = WCS_MODEL_TOP
 PLATE_WCS_CHOICES = (WCS_PLATE_TOP, WCS_PALLET)    # zeros on the plate: they don't move with the part
@@ -189,7 +190,7 @@ def clean_wcs(wcs):
     """A machine's {'op1': choice, 'op2': choice, 'op1_offset'?, 'softjaw'?}. op1 / op2 are None where
     it has none yet; the last two are there only when they aren't the usual G54 / top of the jaws."""
     wcs = wcs if isinstance(wcs, dict) else {}
-    ok = {'op1': WCS_CHOICES + OP1_WCS_OLD, 'op2': WCS_CHOICES + OP2_WCS_OLD}
+    ok = {'op1': OP1_WCS, 'op2': WCS_CHOICES + OP2_WCS_OLD}
     out = {k: wcs.get(k) if wcs.get(k) in ok[k] else None for k in ok}
     if op1_offset(wcs.get('op1_offset')) != OP1_OFFSET:
         out['op1_offset'] = op1_offset(wcs.get('op1_offset'))
@@ -204,7 +205,7 @@ def machine_wcs(machine, key='op1'):
 
 
 def wcs_choices(current, old):
-    """What a WCS list offers: Table Top, Zero Point Top and Model Top Center. `current` stays in the list if
+    """What an OP 2 WCS list offers: Table Top, Zero Point Top and Model Top Center. `current` stays in the list if
     it's one of the `old` choices, so a WCS never changes without being told to."""
     return WCS_CHOICES + ((current,) if current in old else ())
 

@@ -635,10 +635,10 @@ def op1_offset_now():
 
 def _place_wcs(setup, choice, groups, flip, notes, design, root=None, axes=None, part=None):
     """A new setup's WCS and Part Attach Point. Attach point: where the stack sits on the machine.
-    WCS by choice: Table Top Center (there too), Zero Point Top Center (the plate's FM_WCS) or Model Top
-    Center (the part's side toward the spindle in that op); or one that jobs and settings from before
-    0.45 can still have: Stock Top / Bottom Center (OP 1), Model Bottom Center (OP 2: the side down on
-    the jaws). flip: OP 2 and later. With a stack, the WCS axes are always its plate's. Table or Zero
+    WCS by choice: Table Top Center (there too), Zero Point Top Center (the plate's FM_WCS), Model Top
+    Center (the part's side toward the spindle in that op) or Model Bottom Center (the side down on the
+    jaws; for OP 2 only jobs and settings from before 0.45 have it), and on OP 1 Stock Top / Bottom
+    Center. flip: OP 2 and later. With a stack, the WCS axes are always its plate's. Table or Zero
     Point Top with no stack plate falls back to Model Top Center. axes: (x, z) in the job for a later op whose part sits on a side
     (not the plain flip), used when there's no stack plate. A stack or part that isn't square to
     the job (a picked angled face) takes its WCS axes from its own faces (part: the Part

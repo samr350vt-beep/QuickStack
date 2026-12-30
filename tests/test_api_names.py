@@ -12,6 +12,10 @@ import os
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+QS = glob.glob(os.path.join(ROOT, 'qs', '*.py'))
+TOP = glob.glob(os.path.join(ROOT, '*.py'))                 # QuickStack.py, and what sits next to it
+# Fusion's modules and our own: not Python's, and they can't be imported outside Fusion.
+NOT_PYTHON = {'adsk', 'qs'} | {os.path.splitext(os.path.basename(p))[0] for p in TOP}
 
 # Wrong names already in the code, to be fixed on their own. Don't add new ones: fix the name.
 KNOWN_WRONG = {
@@ -84,7 +88,7 @@ def python_names(trees):
     for tree in trees:
         for n in ast.walk(tree):
             if isinstance(n, ast.Import):
-                modules |= {a.name for a in n.names if a.name.split('.')[0] not in ('adsk', 'qs')}
+                modules |= {a.name for a in n.names if a.name.split('.')[0] not in NOT_PYTHON}
     for name in modules:
         mod = importlib.import_module(name)
         names |= set(dir(mod))
@@ -107,6 +111,12 @@ def used_names(tree):
     return out
 
 
+class PythonNames(unittest.TestCase):
+    """Runs without Fusion too, so GitHub sees it when a new file stops the check below from starting."""
+    def test_our_own_files_are_not_imported(self):
+        self.assertIn('getcwd', python_names([parse(p) for p in QS + TOP]))
+
+
 FOLDER = api_folder()
 
 
@@ -115,8 +125,7 @@ class ApiNames(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.api = api_names(FOLDER)
-        cls.trees = {p: parse(p) for p in glob.glob(os.path.join(ROOT, 'qs', '*.py')) +
-                     [os.path.join(ROOT, 'QuickStack.py')]}
+        cls.trees = {p: parse(p) for p in QS + TOP}
         cls.fine = cls.api | own_names(cls.trees.values()) | python_names(cls.trees.values())
 
     def unknown(self, tree):
@@ -126,7 +135,7 @@ class ApiNames(unittest.TestCase):
         bad = []
         for path, tree in sorted(self.trees.items()):
             base = os.path.basename(path)
-            if not (base.startswith('fusion_') or base == 'QuickStack.py'):
+            if not (base.startswith('fusion_') or path in TOP):
                 continue                                     # no adsk in the others
             for name, line in self.unknown(tree):
                 if (base, name) in KNOWN_WRONG:

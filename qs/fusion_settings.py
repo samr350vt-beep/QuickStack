@@ -171,6 +171,26 @@ class _Controller(object):
                                  adsk.core.ValueInput.createByReal(d['relief_tool_cm']))
         relief.tooltip = ('Soft Jaws: the Corner relief end mill a job starts with, until you cut its jaws with '
                           'another one.')
+        from .dovetail import MAX_SLOT_CUTTER
+        from .fusion_softjaw import RELIEF_TIP
+        from .softjaw import RELIEF_LABELS
+        drop(g, 'relief_style', 'Soft jaw relief style', list(RELIEF_LABELS), d['relief_style'],
+             'Soft Jaws: the Relief style a job starts with, until you cut its jaws with another one.\n' + RELIEF_TIP)
+        g = section('dovetail', 'Dovetail prep')
+        g.addTextBoxCommandInput('def_dt_note', '', 'The sketches to pick Prep\'s toolpaths from, on a dovetail '
+                                                    'fixture. For new jobs: one you already built keeps its own.', 2, True)
+        for key, name, tip in (
+                ('slot_cutter_cm', 'Pin slot end mill', 'The end mill that roughs the pin slot. The Pin slot cutter path '
+                                                        'sketch is as wide as this. At most 4 mm, or it won\'t fit the slot.'),
+                ('plunge_clear_cm', 'Pin slot plunge clearance', 'How far clear of the dovetail that end mill is when it '
+                                                                 'plunges.'),
+                ('line_past_cm', 'Guide lines past the block', 'How far the Dovetail corner lines run past each end of '
+                                                               'the block.')):
+            box = g.addValueInput('def_' + key, name, _length_units(), adsk.core.ValueInput.createByReal(d[key]))
+            box.minimumValue, box.isMinimumInclusive = 0.0, key != 'slot_cutter_cm'
+            if key == 'slot_cutter_cm':
+                box.maximumValue, box.isMaximumInclusive = MAX_SLOT_CUTTER, True
+            box.tooltip = tip
         self._build_stack_defaults(section('stacks', 'Stacks and templates'), drop, d)
         g = section('toolpaths', 'Toolpaths')
         drop(g, 'generate', 'Generate', list(qd.GENERATE_LABELS), d['generate'],
@@ -316,6 +336,7 @@ class _Controller(object):
         return path or ('none' if qd.get(self.cfg)['prep_from'] == qd.PREP_NONE else 'not set')
 
     def _read_defaults(self):
+        from .dovetail import PREP_SIZES
         out = {}
         for key, by_text in self.def_items.items():
             item = self.inputs.itemById('def_' + key).selectedItem
@@ -323,6 +344,8 @@ class _Controller(object):
                 out[key] = by_text[item.name]
         out['op1_clear_cm'] = self.inputs.itemById('def_op1_clear_cm').value
         out['relief_tool_cm'] = self.inputs.itemById('def_relief_tool_cm').value
+        for key in PREP_SIZES:
+            out[key] = self.inputs.itemById('def_' + key).value
         out['milling_buttons'] = [k for k in qd.MILLING_IDS if self.inputs.itemById('def_mill_' + k).value]
         self.cfg['defaults'] = qd.keep_saved_wcs(qd.get({'defaults': out}), self.cfg)
 

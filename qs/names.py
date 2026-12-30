@@ -511,6 +511,13 @@ def range_text(rng):
 _RESERVED = {'CON', 'PRN', 'AUX', 'NUL'} | {'COM%d' % k for k in range(1, 10)} | {'LPT%d' % k for k in range(1, 10)}
 
 
+def part_name(design_name):
+    """The part name New Job starts with: the design's name without Fusion's version ('Bracket v12'), or ''
+    for a design that was never saved (Untitled)."""
+    name = re.sub(r' v\d+$', '', (design_name or '').strip())
+    return '' if re.match(r'Untitled(\(\d+\))?$', name) else name
+
+
 def job_file_name(part_name, ending=''):
     """A new job's name: the part's file name plus the ending from Settings ('Machining'). Not added
     twice when the part's name already ends with it."""

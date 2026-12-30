@@ -6,6 +6,7 @@ same stack another way. Only what differs from the stack is saved with the job, 
 stack still reaches everything the job didn't change, and the library's stack is never changed."""
 
 from . import names as nm
+from .library import is_job_stack
 
 KEYS = ('urn', 'position', 'reversed', 'seat', 'count')
 
@@ -84,6 +85,8 @@ def changes(lib, stack, now):
     own = settle(lib, stack, (stack or {}).get('jaws'))
     if own is None or not now:
         return None
+    if is_job_stack(stack):              # nothing saved to compare with later: the job keeps all of it
+        return {k: now[k] for k in KEYS if k in now}
     out = {k: now[k] for k in KEYS if k in now and now[k] != own.get(k)}
     if out and stack['jaws'].get('position') == 'R':
         out.update(position=now['position'], reversed=now['reversed'])     # R says both at once
@@ -118,7 +121,7 @@ def text(lib, stack, change):
         out.append('{} jaws'.format(change['count']))
     if 'position' in change and change['position'] != stack['jaws'].get('position'):
         out.append('position {}'.format(change['position']))
-    if 'reversed' in change:
+    if change.get('reversed') or ('reversed' in change and not is_job_stack(stack)):
         out.append('jaws reversed' if change['reversed'] else 'jaws not reversed')
     if 'seat' in change:
         out.append(nm.seat_labels(holder['kind']).get(change['seat'], change['seat']))

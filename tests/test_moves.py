@@ -204,6 +204,19 @@ class EveryOp(FusionStandIn):
                 got = c._save_so_far(mock.MagicMock(), 'note', only_moved)
             self.assertEqual((save.called, got == fj.NOT_SAVED_YET), (not waits, waits), (built, only_moved, saved))
 
+    def test_a_build_saves_once_for_every_stack_before_the_setups(self):
+        """Not after each stack, and never after a stack that failed: Undo has to get the job back."""
+        fj, _ = self.controller(nm.GRIP_FLAT)
+        with open(fj.__file__, encoding='utf-8') as f:
+            src = f.read()
+        self.assertEqual(src.count('self._save_so_far('), 1)
+        at = src.index('self._save_so_far(')
+        failed = src.index('but the stack failed:')
+        self.assertLess(failed, at)
+        self.assertIn('NOT_SAVED_YET', src[failed:failed + 200])
+        self.assertLess(src.index('extra_note += self._link_parameters('), at)
+        self.assertLess(at, src.index('fusion_setup.build_setups('))
+
     def test_adjust_position_has_no_z_on_a_dovetail_fixture(self):
         for grip, shown in ((nm.GRIP_FLAT, True), (nm.GRIP_FIXTURE, False)):
             fj, c = self.controller(grip)
@@ -232,6 +245,8 @@ class BlockOnADovetailFixture(unittest.TestCase):
         self.assertAlmostEqual(self.at('line x+', (0.5, 0.2), 0), 5.8)     # still 3 mm past both ends
         self.assertAlmostEqual(self.at('line x-', (0.5, 0.2), 0), 4.8)
         self.assertEqual(moves.block_formula('x+'), 'StockX / 2 + (0 mm)')
+        self.assertEqual(moves.block_formula('line x-', None, 0.635), 'StockX / 2 + 6.35 mm - (0 mm)')
+        self.assertEqual(moves.block_formula('line x+'), 'StockX / 2 + 3 mm + (0 mm)')     # as before
 
     def test_a_turned_fixture_shifts_along_the_machine(self):
         for deg in (90, 180, 270, 30):

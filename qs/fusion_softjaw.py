@@ -303,8 +303,13 @@ def _outlines(copies, z):
 
 # ------------------------------------------------------------------ the cut
 
+RELIEF_TIP = ('End mill size: a circle the size of the relief end mill at each sharp corner.\n'
+              'Drilled, sized to the corner: a hole just big enough that the end mill never runs into the corner. At a '
+              'square corner it\'s smaller, so more of the wall is left to hold the part. Drill the holes first.')
+
+
 def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0.0254, corner_cl=0.0254,
-             blank=None):
+             blank=None, relief_style=SJ.RELIEF_MILL):
     """Cut the pocket into the jaw bodies. Returns (reliefs made, notes)."""
     root = design.rootComponent
     notes = []
@@ -350,7 +355,7 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0
     notes_band = 'Pocket {} deep to the part\'s resting face{}.'.format(
         _L(design, d_main), '; boss pocket {} deeper (+.010" clearance)'.format(_L(design, d_tip - d_main))
         if boss else '')
-    r = SJ.relief_radius(tool_d)
+    small_r = SJ.relief_radius(tool_d)               # the smallest relief cut
     reliefs_made = 0
     cutters = []
     cusps = []
@@ -398,9 +403,10 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0
         holes = [i for i in range(len(polys)) if i not in outer]
         circles = []
         for i in outer:
-            for c, cps in SJ.relief_details(loops[i][0], r, clearance=corner_cl):
+            for c, r, cps in SJ.corner_reliefs(loops[i][0], tool_d, relief_style, corner_cl):
                 sk.sketchCurves.sketchCircles.addByCenterRadius(adsk.core.Point3D.create(c[0], c[1], 0), r)
-                circles.append(c)
+                circles.append((c, r))
+                small_r = min(small_r, r)
                 for q in cps:                             # where the bone breaks through: fillet later
                     w = sk.sketchToModelSpace(adsk.core.Point3D.create(q[0], q[1], 0))
                     cusps.append((w.x, w.y))
@@ -416,7 +422,7 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0
                 continue
             # Holes in the part are filled, not left standing as bosses in the jaw.
             in_part = any(_inside(pt, polys[i]) for i in outer)
-            in_relief = any(math.hypot(pt[0] - c[0], pt[1] - c[1]) < r for c in circles)
+            in_relief = any(math.hypot(pt[0] - c[0], pt[1] - c[1]) < r for c, r in circles)
             if in_part or in_relief:
                 cut.add(prof)
         if cut.count == 0:
@@ -465,7 +471,7 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0
         tbm = adsk.fusion.TemporaryBRepManager.get()
         for jb in jaw_list:
             try:
-                _cut_jaw(tbm, jb, cutters, cusps, fillet_r, r, notes, blank)
+                _cut_jaw(tbm, jb, cutters, cusps, fillet_r, small_r, notes, blank)
                 jaws_cut += 1
             except Exception as ex:
                 notes.append('Pocket cut into a jaw failed: {}'.format(ex))
@@ -709,7 +715,7 @@ class _Controller(object):
         self.lib = open_library()
         from . import fusion_move
         job, frames, _ = fusion_move.records(self.design) if self.design else ({}, {}, {})   # with the parameters as they are now
-        base = self.lib.stacks.get(job.get('stack_op2'))
+        base = self.lib.stack(job.get('stack_op2'))
         # With the jaws picked for this job in Orient Part, not just the stack's own.
         self.stack = with_shift(jc.with_jaws(base, jc.saved(job, 'op2', base)), saved_shift(job, 'op2'))
         self.jaw = self.lib.item(self.stack['jaws']['urn']) if self.stack and self.stack.get('jaws') else None
@@ -753,6 +759,11 @@ class _Controller(object):
         from . import defaults as qd
         from .fusion_register import load_config
         V('tool', 'Corner relief end mill', self.saved.get('tool_cm') or qd.get(load_config())['relief_tool_cm'])
+        style = i.addDropDownCommandInput('relief_style', 'Relief style', adsk.core.DropDownStyles.TextListDropDownStyle)
+        now = SJ.start_style(self.saved, qd.get(load_config())['relief_style'])
+        for key, lab in SJ.RELIEF_LABELS:
+            style.listItems.add(lab, key == now)
+        style.tooltip = RELIEF_TIP
         V('corner_cl', 'Relief clearance past part corners', self.saved.get('corner_cl_cm', 0.0254))
         V('fillet', 'Fillet where reliefs meet walls', self.saved.get('fillet_cm', 0.0254))
         V('opening', 'Jaw gap when cutting', self.gap).tooltip = (
@@ -878,9 +889,10 @@ class _Controller(object):
         trail.step('soft jaws: cutting the pocket')
         fillet = max(0.0, i.itemById('fillet').value)
         corner_cl = max(0.0, i.itemById('corner_cl').value)
+        style = {lab: key for key, lab in SJ.RELIEF_LABELS}[i.itemById('relief_style').selectedItem.name]
         blank = _blank_jaw(self.lib, self.stack)
         made, notes, jaws_cut, jaw_total = cut_jaws(self.design, jaws, self.held, depth, rest, tool, slices,
-                                                    fillet, corner_cl, blank=blank)
+                                                    fillet, corner_cl, blank=blank, relief_style=style)
         link_notes = self._link(opening, held, shift)
         replaced = any(n.startswith(_REPLACED) for n in notes)
         notes = link_notes + [n for n in notes if not n.startswith(_REPLACED)]
@@ -891,7 +903,7 @@ class _Controller(object):
 
         job = _job(self.design)
         job['softjaw'] = {'depth_cm': depth, 'rest': rest, 'tool_cm': tool, 'opening_cm': opening,
-                          'fillet_cm': fillet, 'corner_cl_cm': corner_cl,
+                          'fillet_cm': fillet, 'corner_cl_cm': corner_cl, 'relief_style': style,
                           'slices': slices, 'cut_shift': list(shift or (0.0, 0.0, 0.0))}
         # Orient must see the gap the jaws are really at, or its next run would move them off their cut.
         job['op2_gap'], job['op2_gap_set'] = opening, True
@@ -901,9 +913,7 @@ class _Controller(object):
             # New stack (the old one is hidden): OP 2 gets it as its fixtures after this closes.
             fusion_setup.queue_fixtures(fusion_setup.OP2_NAME, 'op2')
             if self.retired_old:
-                notes.append('The OP 2 stack had to be rebuilt; the old one is hidden as "Workholding Op2 '
-                             '(old N)". If OP2 Softjaws already existed, re-pick its model (the new jaws) and check its WCS. Only '
-                             'delete the old group once no setup lists its pieces as fixtures.')
+                notes.append('The OP 2 stack had to be rebuilt. The old one is deleted after you close this message.')
         try:
             # A NEW setup, made inside the command like Orient's new setups (which have always
             # worked); generating from the after-close step took Fusion down.
@@ -945,6 +955,8 @@ class _Controller(object):
         else:
             msg = 'Soft jaws cut: {} deep, {} relief corner(s) for a {} end mill, jaws at {} opening.'.format(
                 f(depth), made, f(tool), f(opening))
+            if style == SJ.RELIEF_DRILLED and made:
+                msg += ' Drilled reliefs: {} at a square corner.'.format(f(round(SJ.square_drill(tool, corner_cl), 3)))
         if notes:
             msg += '\n\nCheck:\n' + '\n'.join(notes)
         trail.step('soft jaws: message: ' + msg.replace('\n', ' | '))

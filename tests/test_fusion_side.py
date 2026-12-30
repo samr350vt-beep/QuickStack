@@ -532,6 +532,7 @@ class FusionSide(unittest.TestCase):
         c._last_extents, c._last_o, c.retired = ((0, 0, 0), (10, 5, 2)), None, []
         plan = types.SimpleNamespace(part_offset=(-5, -2.5, .5), size=(11, 6, 3))
         held = X.held_frame(X.ident(), *ops.held_pose((-5, -2.5, .5), (5, 2.5, 2.5), 'top', 0)[:4])
+        c.lib.stack = c.lib.stacks.get
         rec = {'held_frames': {'op2': held}, 'extra_stacks': {'op2': 's2'}, 'extra_widths': {'op2': 5}}
         if sigs == 'same':
             rec['extra_sigs'] = {'op2': was}
@@ -743,7 +744,7 @@ class SoftJawSetupAtBuild(FusionStandIn):
         self.assertEqual(self.build(False, kept=True, waiting=True), (False, True))
 
     def test_never_touches_a_cut_or_programmed_one(self):
-        self.assertEqual(self.build(False, kept=True, same_stack=False), (False, False))
+        self.assertEqual(self.build(True, kept=True, same_stack=False), (False, False))
         self.assertEqual(self.build(False, kept=True, waiting=True, ops=2, same_stack=False), (False, False))
 
 
@@ -783,11 +784,12 @@ class FirstOpShowing(FusionStandIn):
         self.assertEqual(self.show({'prep': True, 'op1': True, 'op2': True}, ['prep', 'op2', 'op1']), ['prep'])
         self.assertEqual(self.first, 'prep')
 
-    def test_later_builds_leave_your_choice(self):
+    def test_later_builds_show_the_stack_you_swapped(self):
         self.assertEqual(self.show({'op1': False, 'op2': True}, []), ['op2'])
-        self.assertEqual(self.show({'op1': True, 'op2': True}, ['op2']), ['op1'])     # OP 2 just added
-        self.assertEqual(self.show({'op1': False, 'op2': True}, ['op2']), ['op2'])    # swapped while working on OP 2
-        self.assertIsNone(self.first)
+        self.assertIsNone(self.first)                                                 # nothing new: left as it was
+        self.assertEqual(self.show({'op1': True, 'op2': True}, ['op2']), ['op2'])
+        self.assertEqual(self.first, 'op2')
+        self.assertEqual(self.show({'op1': False, 'op2': True, 'op3': True}, ['op3', 'op2']), ['op2'])
 
 
 if __name__ == '__main__':

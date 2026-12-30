@@ -82,6 +82,19 @@ def first_join_base(ours, theirs):
 _LAYOUT_KEYS = ('fixture', 'mount', 'adapter', 'plate', 'plate2', 'riser', 'jaws', 'offsets', 'shift')
 
 
+# A stack built for one job in Orient Part isn't saved in the library. Its id says what it is, so a job
+# needs nothing else to find it again: job|<machine id>|<fixture urn>.
+JOB_STACK = 'job|'
+
+
+def job_stack_id(machine_id, fixture_urn):
+    return '{}{}|{}'.format(JOB_STACK, machine_id, fixture_urn)
+
+
+def is_job_stack(stack):
+    return str((stack or {}).get('id') or '').startswith(JOB_STACK)
+
+
 def with_shift(stack, shift):
     """The stack as one job uses it: shift = that job's (x, y, z) in cm for what it holds (Adjust position
     in Orient Part). A copy: the shift is never saved in the library."""
@@ -536,6 +549,70 @@ class Library(object):
     def stacks_for(self, machine_id):
         return sorted((s for s in self.stacks.values() if s['machine'] == machine_id),
                       key=lambda s: s['name'].lower())
+
+    def stack(self, stack_id):
+        """A saved stack, or one built for a job, by its id. None when it can't be found or built."""
+        if str(stack_id or '').startswith(JOB_STACK):
+            machine_id, _, urn = stack_id[len(JOB_STACK):].partition('|')
+            return self.job_stack(machine_id, urn)
+        return self.stacks.get(stack_id)
+
+    def job_stack(self, machine_id, urn):
+        """The stack for a machine and a vise, chuck or fixture, without saving one: in the middle of the
+        machine's plate, on a stud pattern both have. Its jaws start as in a saved stack with that
+        workholding, else the first that fit. None when it can't go on that machine."""
+        machine, fixture = self.machines.get(machine_id), self.item(urn)
+        if machine is None or fixture is None or fixture['kind'] not in nm.MOUNTABLE:
+            return None
+        listed = sorted((e for e in map(self.item, machine.get('plates') or []) if e), key=lambda e: e['name'].lower())
+        adapters = [e for e in listed if e['kind'] == nm.ADAPTER]
+        plates = [e for e in listed if e['kind'] == nm.PLATE]
+        adapter = None
+        if adapters:
+            spots = nm.adapter_spots(adapters[0]['joint_origins'])          # the middle one first
+            adapter = {'urn': adapters[0]['urn'], 'position': spots[0], 'rotation': 0} if spots else None
+        spots = []
+        for e in plates:
+            recv = nm.plate_receivers(e['joint_origins'])
+            for pos in sorted(recv, key=lambda p: (p.lower() != 'center', p.lower())):
+                spots += [{'urn': e['urn'], 'position': pos, 'pattern': pat, 'rotation': 0}
+                          for pat in nm.studs(fixture['joint_origins']) if pat in recv[pos]]
+        if adapter or not plates:
+            spots.append(None)                                              # straight on the adapter or the table
+        for jaws in self._job_jaws(machine_id, fixture):
+            for plate in spots:
+                st = {'id': job_stack_id(machine_id, urn), 'name': fixture['name'], 'machine': machine_id,
+                      'adapter': adapter, 'plate': plate, 'fixture': urn,
+                      'mount': nm.MOUNT if fixture['kind'] == nm.FIXTURE else '', 'jaws': jaws, 'notes': '',
+                      'offsets': {'x_cm': 0.0, 'y_cm': 0.0, 'z_cm': 0.0, 'rot_deg': 0.0}}
+                if not self.check_stack(st):
+                    return st
+        return None
+
+    def _job_jaws(self, machine_id, fixture):
+        """Jaw setups to start a job's own stack with, best first. [None] for a fixture without jaws."""
+        if fixture['kind'] not in nm.JAWED:
+            return [None]
+        saved = sorted((s for s in self.stacks.values() if s.get('fixture') == fixture['urn'] and s.get('jaws')),
+                       key=lambda s: (s['machine'] != machine_id, s['name'].lower()))
+        out = [dict(s['jaws']) for s in saved]
+        positions = self.jaw_positions(fixture)
+        for j in sorted(self.jaws_for(fixture['urn']), key=lambda j: (j['kind'] == nm.SOFT_JAW, j['name'].lower())):
+            seats = list(nm.jaw_seat_options(j['joint_origins'], False))
+            jaws = {'urn': j['urn'], 'position': positions[0] if positions else 'A', 'reversed': False,
+                    'seat': seats[0] if seats else nm.SEAT_STEP}
+            if fixture['kind'] == nm.CHUCK:
+                jaws['count'] = nm.start_jaw_count(fixture.get('jaw_counts'))
+            out.append(jaws)
+        return out
+
+    def job_fixtures(self, machine_id):
+        """[(label, urn)] of what can go on a machine, by name. Two with the same name are numbered."""
+        fits = sorted((e for e in self.of_kind(*nm.MOUNTABLE) if self.job_stack(machine_id, e['urn'])),
+                      key=lambda e: (e['name'].lower(), e['urn']))
+        names = [e['name'] for e in fits]
+        return [(n if names.count(n) == 1 else '{} ({})'.format(n, names[:k + 1].count(n)), e['urn'])
+                for k, (n, e) in enumerate(zip(names, fits))]
 
     def remove_stack(self, stack_id):
         return self.stacks.pop(stack_id, None) is not None

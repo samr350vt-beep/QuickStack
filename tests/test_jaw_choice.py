@@ -82,6 +82,15 @@ class Choices(unittest.TestCase):
         self.assertNotEqual(stack_signature(used), stack_signature(CHUCK3))       # so the job lays it out again
         self.assertEqual(jc.text(self.lib, CHUCK3, got), 'jaws reversed, Jaw step 1')
 
+    def test_a_stack_built_for_the_job_keeps_every_choice(self):
+        st = dict(CHUCK3, id='job|m|c')                  # nothing in the library holds its jaws
+        now = jc.settle(self.lib, st, st['jaws'])
+        got = jc.changes(self.lib, st, now)
+        self.assertEqual(got, now)
+        later = dict(st, jaws=dict(st['jaws'], reversed=True, seat=STEP2))     # its starting jaws changed since
+        self.assertEqual(jc.settle(self.lib, later, jc.with_jaws(later, got)['jaws']), now)
+        self.assertNotIn('not reversed', jc.text(self.lib, st, got))
+
     def test_a_job_that_changes_nothing_is_as_before(self):
         for st in (CHUCK3, SIX, VISE, stack('v', 'h77', position='R'), stack('v', 'h77', seat=BASE)):
             now = jc.settle(self.lib, st, st['jaws'])
@@ -224,6 +233,14 @@ class Rows(FusionStandIn):
         self.assertFalse(c._stack()['jaws']['reversed'])               # even before the rows are filled again
         c._start_jaws('op1')
         self.assertEqual((box['op1_jr'].value, box['op1_jn'].sel), (False, '6'))
+
+    def test_build_for_this_job_always_says_which_jaws(self):
+        c, box = self.dialog()
+        self.assertFalse(box['op1_jw'].isVisible)                      # one jaw fits, and the stack names it
+        c._stack_item = lambda key: 'Build for this job…'
+        c._jaw_rows('op1', True)
+        self.assertTrue(box['op1_jw'].isVisible)
+        self.assertEqual(len(box['op1_jw'].names), 1)
 
     def test_hidden_with_the_op(self):
         c, box = self.dialog()

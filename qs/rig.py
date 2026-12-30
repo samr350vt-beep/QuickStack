@@ -21,7 +21,7 @@ def flat(v, up):
     """v with its component along up removed, normalised."""
     p = om.sub(v, om.scale(up, om.dot(v, up)))
     if om.length(p) < 1e-9:
-        raise RigError('The X direction runs straight up and down. Pick an edge that lies flat.')
+        raise RigError('The X direction runs straight up and down. Pick an edge that lies flat, and untick the file\'s own X axis if it\'s ticked.')
     return _unit(p)
 
 

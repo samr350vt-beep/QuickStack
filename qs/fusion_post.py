@@ -110,7 +110,7 @@ class _Controller(object):
         """The machine the setup's stack is on, else the job's."""
         key = key_for(setup.name)
         field = {'op1': 'stack', 'softjaw': 'stack_op2'}.get(key, 'stack_{}'.format(key))
-        st = self.lib.stacks.get(self.rec.get(field)) or {}
+        st = self.lib.stack(self.rec.get(field)) or {}
         return self.last.get(setup.name, {}).get('machine') or st.get('machine') or self.rec.get('machine')
 
     def _file_name(self, setup, wo):

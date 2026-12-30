@@ -77,23 +77,15 @@ def _group(design, create=True, key='op1'):
 
 
 def show_first(design, new):
-    """Of the stacks just added (their op keys), leave only the first op's showing: Prep's if the job has one, else
-    OP 1's. If the first op's stack was there already and is hidden, someone is working on another op: leave it.
-    Returns the first op's key when the job was switched to it, else None."""
+    """Of the stacks just added or swapped (their op keys), leave only the first op's showing: Prep's or OP 1's
+    in a new job, OP 2's when only that one was swapped. Returns that op's key, or None when no stack is new."""
     groups = {k: _group(design, create=False, key=k) for k in GROUP_NAMES}
     groups = {k: g for k, g in groups.items() if g is not None}
-    first = 'prep' if 'prep' in groups else 'op1'
-    if first not in groups or not new:
+    first = next((k for k in ['prep', 'op1'] + list(qo.all_later_keys()) if k in groups and k in new), None)
+    if first is None:
         return None
-    if first in new:
-        for k, g in groups.items():
-            g.isLightBulbOn = k == first
-    elif groups[first].isLightBulbOn:
-        for k in new:
-            if k in groups:
-                groups[k].isLightBulbOn = False
-    else:
-        return None
+    for k, g in groups.items():
+        g.isLightBulbOn = k == first
     return first
 
 
@@ -106,13 +98,18 @@ def show_op(design, key, only=False):
             g.isLightBulbOn = k == key
 
 
-def has_retired(design, key):
-    """True while an old stack of this setup, taken out of use by retire_stack, is still in the job."""
+def retired(design, key=''):
+    """The old stacks (of this setup, or of all) taken out of use by retire_stack and still in the job."""
+    out = []
     for occ in design.rootComponent.occurrences:
         a = occ.attributes.itemByName(ATTR, GROUP_ATTR)
-        if a and a.value.startswith(key + '_old'):
-            return True
-    return False
+        if a and '_old' in a.value and a.value.startswith(key):
+            out.append(occ)
+    return out
+
+
+def has_retired(design, key):
+    return bool(retired(design, key + '_old'))
 
 
 def workholding_occurrences(design, key='op1'):
@@ -757,8 +754,8 @@ def _drop_links(design, key):
 def retire_stack(design, key):
     """Take a stack out of use WITHOUT deleting its bodies: CAM setups may still point at them
     (Fusion often ignores requests to clear a setup's fixtures), and a setup pointing at deleted
-    bodies takes Fusion down. The group is renamed '(old)', hidden and unlinked; it can be
-    deleted by hand once the setups use the new stack. Returns True when something was retired."""
+    bodies takes Fusion down. The group is renamed '(old)', hidden and unlinked;
+    fusion_setup.delete_old_stacks deletes it after the command, once no setup is on it. Returns True when something was retired."""
     from . import fusion_move
     fusion_move.release(design, key)
     group = _group(design, create=False, key=key)
@@ -819,7 +816,7 @@ def retire_stack(design, key):
                     pass
                 done = True
     if done:
-        trail.step('stack {}: old stack kept hidden (setups may still use it)'.format(key))
+        trail.step('stack {}: old stack hidden until the setups are on the new one'.format(key))
     return done
 
 

@@ -201,6 +201,59 @@ class CornerClearanceTests(unittest.TestCase):
             self.assertAlmostEqual(math.hypot(q[0] - c[0], q[1] - c[1]), r_)
 
 
+class DrilledReliefTests(unittest.TestCase):
+    TOOL, PAST = 0.635, 0.025
+
+    def corner(self, deg):
+        """A triangle's reliefs; the corner at (0, 0) has the angle deg, one wall along +X."""
+        a = math.radians(deg)
+        tri = S.chain(lines([(0, 0), (5, 0), (5 * math.cos(a), 5 * math.sin(a))]))
+        d = S.corner_reliefs(tri, self.TOOL, S.RELIEF_DRILLED, self.PAST)
+        return a, min(d, key=lambda x: math.hypot(*x[0]))
+
+    def test_square_corner_size(self):
+        d = S.corner_reliefs(S.chain(lines([(0, 0), (4, 0), (4, 2), (0, 2)])), self.TOOL, S.RELIEF_DRILLED, self.PAST)
+        self.assertEqual(len(d), 4)
+        for _, r_, _ in d:
+            self.assertAlmostEqual(2 * r_ * 10, 4.87, places=2)         # mm, Fixture Manager's number
+        self.assertAlmostEqual(S.square_drill(self.TOOL, self.PAST), 2 * d[0][1])
+
+    def test_end_mill_never_runs_into_the_corner(self):
+        for deg in (31, 45, 60, 90, 120, 150):
+            a, (c, r_, cusps) = self.corner(deg)
+            self.assertAlmostEqual(r_ - math.hypot(*c), self.PAST)       # past the tip
+            stop = self.TOOL / 2 / math.tan(a / 2)                       # where the mill touches each wall
+            for q in cusps:
+                self.assertAlmostEqual(math.hypot(*q), stop + self.PAST)
+                self.assertAlmostEqual(math.hypot(q[0] - c[0], q[1] - c[1]), r_)
+            for q in ((stop, 0), (stop * math.cos(a), stop * math.sin(a))):
+                self.assertLess(math.hypot(q[0] - c[0], q[1] - c[1]), r_)
+
+    def test_smaller_than_the_mill_at_a_square_corner(self):
+        self.assertLess(self.corner(90)[1][1], self.TOOL / 2)
+
+    def test_very_sharp_corner_gets_the_mill_size(self):
+        self.assertAlmostEqual(self.corner(20)[1][1], self.TOOL / 2)
+
+    def test_same_either_direction(self):
+        pts = [(0, 0), (4, 0), (4, 2), (0, 2)]
+        got = [sorted((round(c[0], 6), round(c[1], 6), round(r_, 6)) for c, r_, _ in S.corner_reliefs(
+            S.chain(lines(p)), self.TOOL, S.RELIEF_DRILLED, self.PAST)) for p in (pts, pts[::-1])]
+        self.assertEqual(got[0], got[1])
+
+    def test_mill_style_is_unchanged(self):
+        loop = S.chain(lines([(0, 0), (4, 0), (4, 2), (0, 2)]))
+        r_ = S.relief_radius(self.TOOL)
+        self.assertEqual(S.corner_reliefs(loop, self.TOOL, clearance=self.PAST),
+                         [(c, r_, q) for c, q in S.relief_details(loop, r_, clearance=self.PAST)])
+
+    def test_start_style(self):
+        self.assertEqual(S.start_style({}, 'drilled'), 'drilled')            # new job: Settings
+        self.assertEqual(S.start_style({'depth_cm': 1}, 'drilled'), 'mill')  # cut before there was a choice
+        self.assertEqual(S.start_style({'relief_style': 'drilled'}, 'mill'), 'drilled')
+        self.assertEqual(S.start_style({'relief_style': '?'}, 'drilled'), 'mill')
+
+
 def arc(center, rad, a0, a1, n=8):
     """Circular arc from angle a0 to a1 (degrees, CCW if a1 > a0) as a segment with sample points."""
     def pt(a):

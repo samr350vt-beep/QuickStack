@@ -261,6 +261,7 @@ class PostDialog(Post):
         lib = mock.MagicMock()
         lib.machine_list.return_value = [{'id': 'dvf', 'name': 'DVF'}, {'id': 'vf3', 'name': 'VF3'}]
         lib.stacks = {'s1': {'machine': 'vf3'}, 's2': {'machine': 'dvf'}}
+        lib.stack = lib.stacks.get
         self.cfg = dict({'work_orders': True, 'local_folder': self.jobs}, **(cfg or {}))
         have = {'job': '{"stack": "s1", "stack_op2": "s2", "machine": "vf3"}', 'work_order': '12345'}
         self.design.attributes.itemByName.side_effect = \

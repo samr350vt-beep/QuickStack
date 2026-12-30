@@ -4,6 +4,7 @@ The pocket is the part's outline with zero clearance. The only extra material re
 circle at every sharp corner of the part that pushes into the jaw (a convex corner of the part's
 outline), so an end mill of the relief size can reach the corner tip: the circle has the tool's
 radius and its centre sits on the corner's bisector, outside the part, one radius from the tip.
+RELIEF_DRILLED sizes the circle to the corner instead: see drilled_circle().
 
 Loops are lists of segments (start, end, tangent_at_start, tangent_at_end) in 2D, tangents
 pointing in the direction of travel from start to end.
@@ -14,6 +15,10 @@ import math
 TOL = 1e-5            # cm, endpoint matching
 SHARP_DEG = 5.0       # corners turning less than this are treated as smooth (tangent)
 
+
+RELIEF_MILL, RELIEF_DRILLED = 'mill', 'drilled'
+RELIEF_LABELS = ((RELIEF_MILL, 'End mill size'), (RELIEF_DRILLED, 'Drilled, sized to the corner'))
+DRILL_MIN_DEG = 30.0  # a part corner sharper than this would need a huge drill: it gets RELIEF_MILL's circle
 
 MIN_BITE = 0.254      # cm (.100"): least jaw under each side of the part before Orient warns
 
@@ -233,10 +238,44 @@ def _line_hit(p, u, q, v):
     return (p[0] + u[0] * t, p[1] + u[1] * t)
 
 
-def relief_details(loop, radius, part_inside=True, clearance=0.0):
+def drilled_circle(half, mill_r, past):
+    """(centre's distance in from the corner tip, radius, reach along each wall) of a drilled relief.
+
+    half: half the part corner's angle (radians). An end mill of radius mill_r stops where it touches both
+    walls, mill_r / tan(half) from the tip. The circle passes `past` beyond that point on each wall and
+    `past` beyond the tip, so the mill never runs into the corner and the walls keep more length."""
+    reach = mill_r / math.tan(half) + past
+    s = (reach * reach - past * past) / (2.0 * (past + reach * math.cos(half)))
+    return s, s + past, reach
+
+
+def square_drill(tool_d, past):
+    """Diameter of the drilled relief at a square corner."""
+    return 2.0 * drilled_circle(math.pi / 4.0, tool_d / 2.0, past)[1]
+
+
+def start_style(saved, default):
+    """The relief style Soft Jaws opens with: this job's, else the default. Jaws cut before there was a
+    choice were cut with RELIEF_MILL and keep it."""
+    style = saved.get('relief_style') or (RELIEF_MILL if saved else default)
+    return style if style in dict(RELIEF_LABELS) else RELIEF_MILL
+
+
+def corner_reliefs(loop, tool_d, style=RELIEF_MILL, clearance=0.0):
+    """[(centre, radius, [cusp, cusp])] for a part outline, for a relief end mill of diameter tool_d."""
+    if style == RELIEF_DRILLED:
+        # Each corner has its own radius: the circle goes through its own cusps.
+        return [(c, _len(_sub(cusps[0], c)), cusps)
+                for c, cusps in relief_details(loop, tool_d / 2.0, clearance=clearance, drilled=True)]
+    r = relief_radius(tool_d)
+    return [(c, r, cusps) for c, cusps in relief_details(loop, r, clearance=clearance)]
+
+
+def relief_details(loop, radius, part_inside=True, clearance=0.0, drilled=False):
     """Dog-bones with the points where each one breaks through the pocket walls (the cusps to
     fillet): [(centre, [cusp, cusp])]. Sharp corners as in reliefs(); rounded corners of the part
-    whose radius is smaller than the tool's are treated as sharp, at their virtual tip."""
+    whose radius is smaller than the tool's are treated as sharp, at their virtual tip.
+    drilled: circles sized by drilled_circle() instead of `radius`."""
     out = []
     if len(loop) < 1:
         return out
@@ -247,6 +286,12 @@ def relief_details(loop, radius, part_inside=True, clearance=0.0):
         in_dir = _unit((w_in[0] + w_out[0], w_in[1] + w_out[1]))
         if _len(in_dir) < 1e-9:
             in_dir = _unit((-w_in[1], w_in[0])) if ccw else _unit((w_in[1], -w_in[0]))
+        half = math.acos(max(-1.0, min(1.0, w_in[0] * w_out[0] + w_in[1] * w_out[1]))) / 2.0
+        if drilled and math.degrees(2.0 * half) >= DRILL_MIN_DEG:
+            s, _, reach = drilled_circle(half, radius, clearance)
+            out.append(((tip[0] + in_dir[0] * s, tip[1] + in_dir[1] * s),
+                        [(tip[0] + w[0] * reach, tip[1] + w[1] * reach) for w in (w_in, w_out)]))
+            return
         # The relief clears the part's corner by `clearance`: its edge passes beyond the tip.
         dist = max(radius - clearance, 0.25 * radius)
         c = (tip[0] + in_dir[0] * dist, tip[1] + in_dir[1] * dist)

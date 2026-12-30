@@ -18,7 +18,7 @@ from . import dovetail as dt
 from . import names as nm
 from . import jaw_choice as jc
 from . import moves
-from .library import (Library, stack_signature, with_shift, saved_shift, only_shifted, op2_wcs, WCS_CHOICES,
+from .library import (Library, is_job_stack, stack_signature, with_shift, saved_shift, only_shifted, op2_wcs, WCS_CHOICES,
                       WCS_LABELS, OP2_OFFSETS, op2_offset, WORK_OFFSETS, op1_offset, offset_label)
 from . import defaults as qd
 from . import ops as qo
@@ -70,6 +70,8 @@ def _vec(v):
 SRC_FILE = 'A file on my computer'
 PREP_NOT_SET = 'Not set: pick a template'
 KEEP_TPL = 'Keep the saved template (not found on this computer)'
+NO_STACK = '(no stack)'
+BUILD_ONE = 'Build for this job…'
 from . import newfrom  # noqa: E402
 from .newfrom import PARENT_OPS  # noqa: E402
 GRIP_CUT = 'Cut a dovetail (Prep op)'
@@ -107,16 +109,18 @@ class _NewJobCreated(adsk.core.CommandCreatedEventHandler):
                            'itself into the job: use it for a part you modelled and want to program in '
                            'the same file.')
             i.addStringValueInput('part_name', 'Part name', '').tooltip = (
-                'Used for the job\'s file name, and with OP1, OP2 ... as each setup\'s program comment. Leave it blank '
-                'to use the part file\'s name.')
+                'Used for the job\'s file name, and with OP1, OP2 ... as each setup\'s program comment. Starts as the '
+                'design\'s own name. For a file on your computer it starts blank: leave it blank to use that file\'s '
+                'name.')
             wo_on = add_work_order(i)
             pick = i.addDropDownCommandInput('panel_file', 'Design', dd)
             pick.isVisible = start == SRC_PANEL
             i.addTextBoxCommandInput('note', '', NOTE_HERE if start == SRC_HERE else NOTE_COPY,
                                      6 if start == SRC_HERE else 4, True)
             cmd.setDialogInitialSize(350, 330)
-            state = {'files': None}
+            state = {'files': None, 'filled': ''}
             fill_panel_designs(pick, state, start == SRC_PANEL)
+            fill_part_name(i, state)
 
             class Changed(adsk.core.InputChangedEventHandler):
                 def notify(self, a):
@@ -128,6 +132,8 @@ class _NewJobCreated(adsk.core.CommandCreatedEventHandler):
                         note = a.inputs.itemById('note')
                         note.text = NOTE_HERE if mode == SRC_HERE else NOTE_COPY
                         note.numRows = 6 if mode == SRC_HERE else 4
+                    if a.input.id in ('source', 'panel_file'):
+                        fill_part_name(a.inputs, state)
 
             class Execute(adsk.core.CommandEventHandler):
                 def notify(self, a):
@@ -218,6 +224,21 @@ def fill_panel_designs(pick, state, wanted):
         pick.listItems.add(lab, k == 0)
     if not files:
         pick.listItems.add('(no designs in the open Data Panel folder)', True)
+
+
+def fill_part_name(inputs, state):
+    """Put the picked design's name in Part name, unless the user typed something else there."""
+    box, mode = inputs.itemById('part_name'), inputs.itemById('source').selectedItem.name
+    if box.value.strip() != state['filled']:
+        return
+    name = ''
+    if mode in (SRC_OPEN, SRC_HERE):
+        doc = _app().activeDocument
+        name = nm.part_name(doc.name) if doc else ''
+    elif mode == SRC_PANEL:
+        sel = inputs.itemById('panel_file').selectedItem
+        name = nm.part_name(sel.name) if sel and sel.name in (state['files'] or {}) else ''
+    box.value = state['filled'] = name
 
 
 def _source_bodies(design):
@@ -637,7 +658,7 @@ class OrientController(object):
         turn1.tooltip = ('Spin the part on the jaws (counter-clockwise, seen from the spindle). 90° and 270° '
                          'make the jaws grip its other two sides; 180° turns it end for end.')
 
-        i = root_inputs.addGroupCommandInput('g_hold', 'Machine, stacks and templates').children
+        i = root_inputs.addGroupCommandInput('g_hold', 'Stacks and templates').children
         names = sorted(self.machines)
         # A job's own record, or for a job made with New From Job, its parent's settings (defaults
         # only: the job is still built as new).
@@ -683,6 +704,7 @@ class OrientController(object):
         md = i.addDropDownCommandInput('machine', 'Machine', dd)
         for n in names:
             md.listItems.add(n, n == last_machine)
+        md.tooltip = 'Only needed without an OP 1 stack: a stack already has its machine.'
         # How many setups: a new job starts with the Settings default; each op past OP 1 gets its own fields below.
         oc = i.addDropDownCommandInput('op_count', 'Setups', dd)
         start_ops = qo.start_count(self.last_rec, self.built, qd.get(self.qs_cfg)['setups'])
@@ -755,6 +777,14 @@ class OrientController(object):
                              'Z': 'Plus is up (spacers or parallels under it), minus is down (a bar pushed '
                                   'into a collet).'}[ax_]
 
+        def build_inputs(k):
+            """The picks under Build for this job: a machine, then what fits on it."""
+            i.addDropDownCommandInput(k + '_mc', 'Machine', dd).tooltip = \
+                'The machine this op runs on. It sets the plate, zero and work offset.' + JOB_ONLY
+            i.addDropDownCommandInput(k + '_fx', 'Fixture', dd).tooltip = (
+                'The vise, chuck or fixture, in the middle of that machine\'s plate. Only the ones that fit the '
+                'plate are listed.' + JOB_ONLY)
+
         def jaw_inputs(k, what):
             """How this job uses the stack's jaws. Each row shows only when there is a choice (_jaw_rows)."""
             i.addDropDownCommandInput(k + '_jw', 'Jaws', dd).tooltip = \
@@ -769,6 +799,7 @@ class OrientController(object):
                 'How many jaws the chuck runs.' + JOB_ONLY
 
         add_op_stack(i, 'prep', 'Prep', dd).tooltip = 'Prep stack (holds the raw block)'
+        build_inputs('prep')
         fusion_pictures.add_input(i, 'pic_prep')
         jaw_inputs('prep', 'Prep')
         prep_ops = self.seeded and (self.last_rec.get('ops') or {}).get('prep')
@@ -789,7 +820,10 @@ class OrientController(object):
                       'Settings. Its operations are resized to this dovetail. It\'s added when QuickStack first '
                       'fills Prep; operations already there are kept.')
         shift_inputs('prep', 'Prep')
-        add_op_stack(i, 'op1', 'OP 1', dd).tooltip = 'OP 1 stack'
+        add_op_stack(i, 'op1', 'OP 1', dd).tooltip = (
+            'OP 1 stack. It also sets the machine: its stock sizes, zero and work offset.\n'
+            'Build for this job: pick a machine and a fixture instead.')
+        build_inputs('op1')
         fusion_pictures.add_input(i, 'pic_op1')
         jaw_inputs('op1', 'OP 1')
         tpl_dd('op1', 'Template')
@@ -821,6 +855,7 @@ class OrientController(object):
             k = qo.key(n)
             add_op_stack(i, k, qo.name(n), dd).tooltip = \
                 '{} stack (holds the part on the side picked below)'.format(qo.name(n))
+            build_inputs(k)
             fusion_pictures.add_input(i, 'pic_' + k)
             jaw_inputs(k, qo.name(n))
             tpl_dd(k, 'Template')
@@ -1098,7 +1133,9 @@ class OrientController(object):
         i = self.inputs
         later = [k for _, k in self._later()]
         for k in ['prep', 'op1'] + qo.all_later_keys():
-            self._jaw_rows(k, k == 'op1' or (i.itemById('stack_prep').isVisible if k == 'prep' else k in later))
+            on = k == 'op1' or (i.itemById('stack_prep').isVisible if k == 'prep' else k in later)
+            self._build_rows(k, on)
+            self._jaw_rows(k, on)
             box = i.itemById(k + '_adj')
             if box is None:
                 continue
@@ -1269,6 +1306,9 @@ class OrientController(object):
         out = []
         for k in ['op1'] + [k_ for _, k_ in self._later()]:
             own = self._library_stack(k)
+            if own is None and self._stack_item(k) == BUILD_ONE:
+                out.append('{}: no registered vise, chuck or fixture fits that machine\'s plate.'.format(
+                    qo.name(qo.number(k))))
             if self._jaw_change(k, own):               # the library checked the stack's own jaws, not these
                 out.extend('{}: {}'.format(qo.name(qo.number(k)), p) for p in self.lib.check_stack(self._extra_stack(k)))
         for n, k in self._later():
@@ -1363,23 +1403,49 @@ class OrientController(object):
             out[key] = self.tpls.get(item.name, '') if item else ''
         return out
 
+    def _stack_label(self, st):
+        return '{} › {}'.format(self.lib.machines.get(st['machine'], {}).get('name', '?'), st['name'])
+
     def _load_stacks(self):
+        """OP 1's stacks: every machine's, the machine this job starts on first. The one picked sets the machine."""
         m = self._machine()
-        self.stacks = {st['name']: st for st in self.lib.stacks_for(m['id'])}
+        mine = sorted((st for st in self.lib.stacks.values() if st['machine'] == m['id']), key=self._stack_label)
+        other = sorted((st for st in self.lib.stacks.values() if st['machine'] != m['id']), key=self._stack_label)
+        self.stacks = {self._stack_label(st): st for st in mine + other}
+        # By id first: a stack renamed in Library must still be the one this job uses.
+        pick = self.lib.stack(self.last_stack_id)
+        if pick is None and self.last_stack_id is not None:
+            # Its stack is gone from the library: one of that machine's with its name, the default, or the first.
+            # (None: the job was built without one, so don't add one quietly.)
+            pick = next((st for st in mine if st['name'] == self.last_stack), None) or \
+                next((st for st in mine if st['id'] == qd.get(self.qs_cfg)['op1_stack']), None) or \
+                (mine[0] if mine else None)
         dd = self.inputs.itemById('stack')
         dd.listItems.clear()
-        labels = sorted(self.stacks) + ['(no stack)']
-        # By id first: a stack renamed in Library must still be the one this job uses.
-        by_id = next((n for n, st in self.stacks.items() if st.get('id') == getattr(self, 'last_stack_id', None)),
-                     None)
-        if by_id is None and getattr(self, 'last_stack_id', '') is None:
-            by_id = '(no stack)'                       # built without one: don't add one quietly
-        # Another machine than the job's: its default stack from Settings, else the first.
-        default = next((n for n, st in self.stacks.items() if st['id'] == qd.get(self.qs_cfg)['op1_stack']), None)
-        pick = by_id or (self.last_stack if self.last_stack in self.stacks else default or labels[0])
-        for lab in labels:
-            dd.listItems.add(lab, lab == pick)
+        dd.listItems.add(BUILD_ONE, is_job_stack(pick))    # first, so it isn't lost under a long list
+        for lab, st in self.stacks.items():
+            dd.listItems.add(lab, st is pick)
+        dd.listItems.add(NO_STACK, pick is None)
+        self._fill_build('op1', pick)
+        self._machine_from_stack()
         self._start_jaws('op1')
+
+    def _machine_from_stack(self):
+        """The machine is the OP 1 stack's; it's only picked by hand without a stack. True when it changed."""
+        st = self._library_stack('op1')
+        self.inputs.itemById('machine').isVisible = self._stack_item('op1') == NO_STACK
+        name = next((n for n, m in self.machines.items() if st is not None and m['id'] == st['machine']), None)
+        if name is None or name == self._machine()['name']:
+            return False
+        for item in self.inputs.itemById('machine').listItems:
+            if item.name == name:
+                item.isSelected = True
+        return True
+
+    def _machine_changed(self):
+        self._load_rule()
+        self._follow_wcs()
+        self._follow_offsets(machine_changed=True)
 
     def _load_extra_stacks(self):
         """Prep and OP 2 .. OP 6 stacks: any machine's stack, this machine's first."""
@@ -1387,15 +1453,16 @@ class OrientController(object):
         self.all_stacks = {}
         mine, other = [], []
         for st in self.lib.stacks.values():
-            mach = self.lib.machines.get(st['machine'], {})
-            label = '{} › {}'.format(mach.get('name', '?'), st['name'])
+            label = self._stack_label(st)
             self.all_stacks[label] = st
             (mine if st['machine'] == m['id'] else other).append(label)
-        labels = ['(none)'] + sorted(mine) + sorted(other)
+        labels = ['(none)', BUILD_ONE] + sorted(mine) + sorted(other)
         for key in ['prep'] + qo.all_later_keys():
             dd = self.inputs.itemById('stack_' + key)
-            want = next((lab for lab, st in self.all_stacks.items()
-                         if st['id'] == self.saved_extra.get(key)), '(none)')
+            own = self.lib.stack(self.saved_extra.get(key))
+            want = BUILD_ONE if is_job_stack(own) else \
+                next((lab for lab, st in self.all_stacks.items() if st is own), '(none)')
+            self._fill_build(key, own)
             dd.listItems.clear()
             for lab in labels:
                 dd.listItems.add(lab, lab == want)
@@ -1418,9 +1485,69 @@ class OrientController(object):
                     items.add(WCS_LABELS[k], k == want)
 
     def _library_stack(self, key):
-        """The op's stack as it is in the library."""
+        """The op's stack as it is in the library, or the one built for this job."""
+        name = self._stack_item(key)
+        if name == BUILD_ONE:
+            return self._built_stack(key)
+        return (self.stacks if key == 'op1' else self.all_stacks).get(name)
+
+    def _stack_item(self, key):
         item = self.inputs.itemById('stack' if key == 'op1' else 'stack_' + key).selectedItem
-        return (self.stacks if key == 'op1' else self.all_stacks).get(item.name) if item else None
+        return item.name if item else None
+
+    def _built_stack(self, key):
+        """The stack for the machine and fixture picked under Build for this job."""
+        mc, fx = (self.inputs.itemById(key + s).selectedItem for s in ('_mc', '_fx'))
+        m = self.machines.get(mc.name) if mc else None
+        urn = dict(self._fits_on(m)).get(fx.name) if m and fx else None
+        return self.lib.job_stack(m['id'], urn) if urn else None
+
+    def _fits_on(self, machine):
+        """[(label, urn)] of the fixtures for a machine. Kept while the dialog is open: it's asked for often."""
+        seen = self.__dict__.setdefault('_fixtures_on', {})
+        if machine['id'] not in seen:
+            seen[machine['id']] = self.lib.job_fixtures(machine['id'])
+        return seen[machine['id']]
+
+    def _fill_build(self, key, st=None):
+        """Build for this job starts on the op's stack st: its machine, and its fixture if it's listed."""
+        dd = self.inputs.itemById(key + '_mc')
+        mid = (st or self._library_stack('op1') or {}).get('machine') or self._machine()['id']
+        dd.listItems.clear()
+        for n in sorted(self.machines):
+            dd.listItems.add(n, self.machines[n]['id'] == mid)
+        self._fill_fixtures(key, (st or {}).get('fixture'))
+
+    def _fill_fixtures(self, key, urn=None):
+        """The Fixture list for the machine picked: `urn` when it fits there, else the first."""
+        dd, mc = self.inputs.itemById(key + '_fx'), self.inputs.itemById(key + '_mc').selectedItem
+        fits = self._fits_on(self.machines[mc.name]) if mc else []
+        at = next((k for k, (_, u) in enumerate(fits) if u == urn), 0)
+        dd.listItems.clear()
+        for k, (label, _) in enumerate(fits):
+            dd.listItems.add(label, k == at)
+
+    def _build_rows(self, key, on):
+        """Machine and Fixture show only under Build for this job."""
+        on = on and self._stack_item(key) == BUILD_ONE
+        for s in ('_mc', '_fx'):
+            self.inputs.itemById(key + s).isVisible = on
+
+    def _stack_picked(self, key):
+        """Another stack, or another machine or fixture under Build for this job."""
+        st = self._library_stack(key)
+        if self._stack_item(key) not in (BUILD_ONE, None) and st is not None:
+            self._fill_build(key, st)                  # so Build for this job starts from this one
+        self._start_jaws(key)
+        if key == 'op1':
+            if self._machine_from_stack():
+                self._machine_changed()
+            self._dv_visibility()
+            return
+        self._manual.discard(key + '_gap')             # another stack opens differently: pick the gap again
+        self._follow_wcs()                             # it may be on another machine
+        self._tpl_visibility()
+        self._follow_offsets(picked=key)
 
     def _extra_stack(self, key):
         """The op's stack as this job uses it: with the jaws picked under it."""
@@ -1493,12 +1620,14 @@ class OrientController(object):
         self._manual.discard(key + '_gap')             # other jaws open differently: pick the gap again
 
     def _jaw_rows(self, key, on):
-        """Show the op's jaw rows that have something to choose."""
+        """Show the op's jaw rows that have something to choose. Build for this job always shows which jaws
+        it uses: no stack name or picture says so."""
         opts = self.__dict__.get('_jaw_opts', {}).get(key, {})
         for suffix, what in JAW_LISTS + (('_jr', 'reversed'),):
             inp = self.inputs.itemById(key + suffix)
             if inp is not None:
-                inp.isVisible = bool(on) and len(opts.get(what, [])) > 1
+                least = 1 if what == 'urn' and self._stack_item(key) == BUILD_ONE else 2
+                inp.isVisible = bool(on) and len(opts.get(what, [])) >= least
 
     def _machine(self):
         item = self.inputs.itemById('machine').selectedItem
@@ -1872,7 +2001,7 @@ class OrientController(object):
         OP 2 to the Setups count around the part, turned so the part sits on the side picked for that
         op, where the block / part already sits. A stack that is the same as last time is kept
         (or moved with the block / part) so its bodies, which setups use, are never deleted; a
-        replaced one is hidden as '(old)', not deleted. Returns a line for the message."""
+        replaced one is hidden, and deleted once the setups are on the new one. Returns a line for the message."""
         from . import fusion_move, fusion_stack, fusion_setup
         from . import xform as X
         S = getattr(self, '_op1_stock_frame', None) or X.ident()
@@ -1951,10 +2080,9 @@ class OrientController(object):
             return 'Prep' if key == 'prep' else qo.name(qo.number(key))
 
         def take_out(key):
-            """The old stack goes: hidden if setups might use it, deleted otherwise."""
+            """The old stack goes: hidden until the setups are on the new one, or deleted now without setups."""
             if setups:
-                if fusion_stack.retire_stack(design, key):
-                    self.retired.append(label_of(key))
+                fusion_stack.retire_stack(design, key)
             else:
                 fusion_stack.remove_stack(design, key)
 
@@ -1986,7 +2114,7 @@ class OrientController(object):
             edited = same and old_sigs.get(key) is not None and old_sigs[key] != sig
             # Jaws picked in this job, now or last time (not an edit to the stack in the library).
             own_jaws = jc.saved(self.last_rec, key, st) or \
-                st.get('jaws') != (self.lib.stacks.get(st.get('id')) or st).get('jaws')
+                st.get('jaws') != (self.lib.stack(st.get('id')) or st).get('jaws')
             if same and old_sigs.get(key) is None:
                 # Placed before 0.43.3: no record of how the stack was then. Laying it out again is
                 # what OP 1 does every time; cut soft jaws and two-vise stacks would lose their place
@@ -2083,7 +2211,7 @@ class OrientController(object):
                     if key in old_held and not disturbed:
                         self.held_frames[key] = old_held[key]
                     if key in old_ids:
-                        was = self.lib.stacks.get(old_ids[key])
+                        was = self.lib.stack(old_ids[key])
                         self.extra_placed[key] = jc.with_jaws(was, jc.saved(self.last_rec, key, was)) or {'id': old_ids[key]}
                     if key in old_w and not disturbed:
                         self.widths[key] = old_w[key]
@@ -2160,7 +2288,9 @@ class OrientController(object):
         if self.built and only_moved and is_saved(design):
             trail.step('OK: not saving yet, only moved pieces')
             return NOT_SAVED_YET
-        return _save(design, note)
+        where = _save(design, note)
+        trail.step('OK: save finished')              # so the log shows how long it took
+        return where
 
     def _link_op1(self, design, stack, width):
         """OP 1's stock and jaws on their parameters, before the later stacks that follow the part. Returns lines
@@ -2194,8 +2324,6 @@ class OrientController(object):
             jaws[key] = fusion_stack.jaw_slides(design, self.lib, st, self.widths[key], key)
         notes += fusion_move.link(design, shifts, bases, op1, jaws)
         self._recut = self.built and moves.recut(self.last_rec.get('softjaw'), self._op_shift('op2'), self.gaps.get('op2'))
-        self._save_so_far(design, 'QuickStack: Prep / OP 2+ stacks',
-                          all(self.kept.get(k) for k in self.extra_placed))
         return ('\n' + '\n'.join(notes)) if notes else ''
 
     def _fits_hint(self, stock_w, ratio, round_=False):
@@ -2341,11 +2469,8 @@ class OrientController(object):
             elif abs(val - self._filled.get(inp.id, -1.0)) > 1e-9:
                 self._manual.add(inp.id)
         elif inp.id == 'machine':
-            self._load_rule()
-            self._load_stacks()
-            self._follow_wcs()
+            self._machine_changed()
             self._dv_visibility()
-            self._follow_offsets(machine_changed=True)
         elif inp.id.endswith('_adj'):
             self._shift_visibility()
         elif inp.id.endswith('_offset'):
@@ -2358,18 +2483,18 @@ class OrientController(object):
             self._jaws_picked(inp.id[:-3])
             self._dv_visibility()                      # dovetail jaws: Grip, DT % and Prep
             self._tpl_visibility()                     # soft jaws: Jaw gap and Jaw cut
-        elif inp.id in ('stack', 'op1grip'):
-            if inp.id == 'stack':
-                self._start_jaws('op1')
+        elif inp.id == 'op1grip':
             self._dv_visibility()
-        elif inp.id == 'op_count' or inp.id.endswith('_pose') or (inp.id.startswith('stack_') and inp.id != 'stack'):
-            if inp.id.startswith('stack_'):            # another stack opens differently: pick the gap again
-                self._start_jaws(inp.id[len('stack_'):])
-                self._manual.discard(inp.id[len('stack_'):] + '_gap')
-                self._follow_wcs()                     # it may be on another machine
+        elif inp.id.endswith(('_mc', '_fx')):
+            key = inp.id[:-3]
+            if inp.id.endswith('_mc'):                 # the same fixture on the other machine, if it fits there
+                was = self.lib.stack((self._jaw_now.get(key) or (None,))[0])
+                self._fill_fixtures(key, (was or {}).get('fixture'))
+            self._stack_picked(key)
+        elif inp.id == 'stack' or inp.id.startswith('stack_'):
+            self._stack_picked('op1' if inp.id == 'stack' else inp.id[len('stack_'):])
+        elif inp.id == 'op_count' or inp.id.endswith('_pose'):
             self._tpl_visibility()
-            if inp.id.startswith('stack_'):
-                self._follow_offsets(picked=inp.id[len('stack_'):])   # it may be on another machine
         elif (inp.id.endswith('_face') and inp.id != 'face') or (inp.id.endswith('_xedge') and inp.id != 'xedge'):
             key, kind = (inp.id[:-len('_face')], 'face') if inp.id.endswith('_face') else \
                 (inp.id[:-len('_xedge')], 'edge')
@@ -2520,7 +2645,6 @@ class OrientController(object):
         cur_stack = self._stack()
         self.op1_kept = bool(cur_stack and old_stack_id == cur_stack.get('id')
                              and fusion_stack._group(design, create=False, key='op1') is not None)
-        self.retired = []
         # A stack that has to be built needs all its fixtures: check BEFORE the old one is taken out.
         if cur_stack and not (self.op1_kept and fusion_stack.placed_pieces(design, self.lib, cur_stack, 'op1')):
             problem = fusion_stack.stack_problem(self.lib, cur_stack)
@@ -2537,10 +2661,9 @@ class OrientController(object):
         same_stock = self.built and dv is None and _stock_same(design, self.part, plan, m_part)
         same_op1 = self._op1_same(design, cur_stack, self._grip_width(plan, dv)) if same_stock and self.op1_kept else None
         if not self.op1_kept:
-            # Different stack (or none): the old one is hidden, not deleted, while setups use it.
+            # Different stack (or none): the old one is only hidden for now, as setups still use it.
             if setups:
-                if fusion_stack.retire_stack(design, 'op1'):
-                    self.retired.append('OP 1')
+                fusion_stack.retire_stack(design, 'op1')
             else:
                 fusion_stack.remove_stack(design, 'op1')
         if same_op1:
@@ -2647,8 +2770,6 @@ class OrientController(object):
         except Exception as ex:
             trail.step('templates: choices not saved ({})'.format(ex))
 
-        trail.step('OK: saving')
-        saved_where = self._save_so_far(design, 'QuickStack: oriented', self.op1_kept)
         stack_note, stack_err = '', None
         if stack and moved:
             if not getattr(dv, 'on_fixture', False):       # there the block moves, not where it's held
@@ -2672,8 +2793,7 @@ class OrientController(object):
                                                          'job back as it was.')
                         self.op1_kept = False
                         if setups:
-                            if fusion_stack.retire_stack(design, 'op1'):
-                                self.retired.append('OP 1')
+                            fusion_stack.retire_stack(design, 'op1')
                         else:
                             fusion_stack.remove_stack(design, 'op1')
                 if res is None:
@@ -2696,28 +2816,29 @@ class OrientController(object):
                     self._op1_linked = True
                 else:
                     stack_note += self._link_op1(design, stack, self._grip_width(plan, dv))
-                trail.step('OK: saving after the stack')
-                self._save_so_far(design, 'QuickStack: stack placed', self.op1_kept)
             except Exception as ex:
                 from . import __version__
                 stack_err = '{}\n\nQuickStack {}, last step: {}'.format(ex, __version__, trail.LAST[0])
         sx, sy, sz = plan.size
         if not moved:
-            _ui().messageBox(_retired_note(getattr(self, 'retired', [])).strip() + '\n\n' +
+            _ui().messageBox(
                 'The stock was built, but the part did not end up where the preview put it.\n'
                 'Details (for the log):\n\n{}\nwanted  {}\nactual  {}'.format(
-                    err or '', _fmt_matrix(m), _fmt_matrix(self.part.transform2)),
+                    err or '', _fmt_matrix(m), _fmt_matrix(self.part.transform2)) + '\n' + NOT_SAVED_YET,
                 'QuickStack')
             return
         if stack_err:
             _ui().messageBox('Part and stock are placed, but the stack failed:\n\n'
-                             + stack_err + '\n' + saved_where + _retired_note(getattr(self, 'retired', [])), 'QuickStack')
+                             + stack_err + '\n' + NOT_SAVED_YET, 'QuickStack')
             return
 
         self._last_o, self._last_extents = measured
         extra_note = self._place_extra_stacks(design, plan, dv) if moved and not stack_err else ''
         extra_note += self._link_parameters(design, self._op1_linked)
-        extra_note += _retired_note(getattr(self, 'retired', []))
+        # One save for the stock and every stack, before the setups: making those has crashed Fusion.
+        trail.step('OK: saving before the setups')
+        saved_where = self._save_so_far(design, 'QuickStack: stock and stacks', self.op1_kept and
+                                        all(self.kept.get(k) for k in self.extra_placed))
         # Read the dialog now: finish() may run after it has closed.
         op_count, op1_off = self._op_count(), self._op1_offset()
         op_choices = [(n, k, self._op_wcs(k), self._op_offset(k),
@@ -2832,6 +2953,7 @@ class OrientController(object):
                     if first:
                         fusion_setup.activate_op(first)
                 where = _save(design, 'QuickStack: setups')
+                trail.step('OK: save finished')
                 _center_view(design)
                 trail.step('OK: done')
             except Exception as ex:
@@ -2863,14 +2985,6 @@ class OrientController(object):
             _fs.queue_call(finish)
         else:
             finish()
-
-
-def _retired_note(retired):
-    if not retired:
-        return ''
-    return ('\nOld {} stack(s) were hidden, not deleted: look for "Workholding ... (old N)" in the browser. '
-            'Setups may still use them as fixtures. Only delete one once no setup lists its pieces as fixtures '
-            '(check each setup\'s Fixture tab).'.format(', '.join(retired)))
 
 
 def _turned(old, new, tol=1e-4):
@@ -3514,7 +3628,7 @@ def _resize_stock(design, plan, dv):
         _set_param(design, 'StockZ', sz, 'QuickStack stock height')
         if fixture and BLOCK_SKETCH in sketches:
             for tag, dim in block_dims(comp):                   # back to the middle; place_block moves it
-                dim.expression = moves.block_formula(tag)
+                dim.expression = moves.block_formula(tag, None, saved_prep_sizes(comp)['line_past_cm'])
         elif fixture:
             if bool(_saved_signature(comp)[-1]) != dv.stepped:
                 trail.step('stock: {} the step beside the fixture'.format('adding' if dv.stepped else 'removing'))
@@ -3706,6 +3820,16 @@ BLOCK_DIM = 'QuickStack: '                              # comment of the dimensi
 CORNER_SKETCH = 'Dovetail corner lines'
 SLOT_PATH_SKETCH = 'Pin slot cutter path'
 SIGNATURE = 'fixture_dovetail'
+PREP_SIZES = 'prep_sizes'
+
+
+def saved_prep_sizes(comp):
+    """The guide line and pin slot sizes this stock was drawn with (dovetail.PREP_SIZES), so a later change in
+    Settings leaves a job that's already built alone. A stock from before they were saved has the built-in ones."""
+    try:
+        return dt.prep_sizes(json.loads(comp.attributes.itemByName(ATTR, PREP_SIZES).value))
+    except Exception:
+        return dt.prep_sizes(None)
 
 
 def _saved_signature(comp):
@@ -3734,7 +3858,7 @@ def block_dims(comp):
     return out
 
 
-def _place_dim(sk, sp, tag, upright=False):
+def _place_dim(sk, sp, tag, upright=False, past=dt.LINE_PAST):
     """Hold a sketch point at its distance from the middle of the fixture, along X (or Y: upright)."""
     way = adsk.fusion.DimensionOrientations
     g = sp.geometry
@@ -3742,7 +3866,7 @@ def _place_dim(sk, sp, tag, upright=False):
         sk.originPoint, sp, way.VerticalDimensionOrientation if upright else way.HorizontalDimensionOrientation,
         adsk.core.Point3D.create(g.x / 2.0 + (1.0 if upright else 0.0), g.y / 2.0 + (0.0 if upright else 1.0), 0))
     if tag:
-        d.parameter.expression = moves.block_formula(tag)
+        d.parameter.expression = moves.block_formula(tag, None, past)
         d.parameter.comment = BLOCK_DIM + tag
     return d
 
@@ -3777,7 +3901,8 @@ def _block_outline(comp, dv, stock_x):
 
 def _draw_block_lines(comp, dv, stock_x):
     """The same lines as _draw_corner_lines, on dimensions, so they always run past both ends of the block."""
-    ends = dv.corner_lines(stock_x)
+    past = saved_prep_sizes(comp)['line_past_cm']
+    ends = dv.corner_lines(stock_x, past)
     inp = comp.constructionPlanes.createInput()
     inp.setByOffset(comp.xYConstructionPlane, adsk.core.ValueInput.createByReal(dv.depth))
     plane = comp.constructionPlanes.add(inp)
@@ -3796,7 +3921,7 @@ def _draw_block_lines(comp, dv, stock_x):
                 sk.geometricConstraints.addVerticalPoints(held[side], sp)
             else:
                 held[side] = sp
-                _place_dim(sk, sp, side)
+                _place_dim(sk, sp, side, past=past)
     sk.areDimensionsShown = False
     sk.isVisible = True
 
@@ -3824,6 +3949,8 @@ def _draw(sk, segments, to3d):
 def _build_fixture_stock(comp, dv, height, stock_x):
     """The stock as Prep leaves it for a dovetail fixture: the block, then the cuts beside the dovetail and
     the pin slot. The cuts stay in the middle of the fixture; the block can move (fusion_move.place_block)."""
+    from .fusion_register import load_config
+    comp.attributes.add(ATTR, PREP_SIZES, json.dumps(dt.prep_sizes(qd.get(load_config()))))
     ops = adsk.fusion.FeatureOperations
     extrudes = comp.features.extrudeFeatures
     outline = _block_outline(comp, dv, stock_x)
@@ -3891,7 +4018,8 @@ def _pick_lines(comp, dv, stock_x, corner=None):
 def _draw_slot_path(comp, dv, stock_x):
     """The end mill's path through the pin slot: outline and centre line, at the slot's floor. It doesn't
     depend on the stock's size, so a resize leaves it alone."""
-    path = dv.slot_path()
+    sizes = saved_prep_sizes(comp)
+    path = dv.slot_path(sizes['slot_cutter_cm'], sizes['plunge_clear_cm'])
     if path is None or any(s.name == SLOT_PATH_SKETCH for s in comp.sketches):
         return
     outline, centre = path
@@ -3907,7 +4035,7 @@ def _draw_slot_path(comp, dv, stock_x):
 def _draw_corner_lines(comp, dv, stock_x):
     """A visible line along each corner of the dovetail, a little longer than the stock, to pick for
     toolpaths. On a resize the same lines are stretched, so picks on them survive."""
-    ends = dv.corner_lines(stock_x)
+    ends = dv.corner_lines(stock_x, saved_prep_sizes(comp)['line_past_cm'])
     sk = next((s for s in comp.sketches if s.name == CORNER_SKETCH), None)
     if sk is not None:
         reach = abs(ends[0][0][0])

@@ -154,36 +154,126 @@ class SettingsDialog(FusionStandIn):
         self.assertEqual((got['op1_stack'], got['op1_template']), ('gone', 'cloud://gone'))
 
 
+class _Row(object):
+    """A dropdown row: selecting one clears the others, as in Fusion."""
+    def __init__(self, rows, name, on):
+        self.rows, self.name, self.on = rows, name, on
+
+    isSelected = property(lambda self: self.on)
+
+    @isSelected.setter
+    def isSelected(self, on):
+        for r in self.rows:
+            r.on = False
+        self.on = on
+
+
+class _DropDown(object):
+    def __init__(self):
+        self.rows, self.listItems, self.isVisible = [], self, True
+
+    def add(self, name, on):
+        self.rows.append(_Row(self.rows, name, on))
+
+    def clear(self):
+        del self.rows[:]
+
+    def __iter__(self):
+        return iter(self.rows)
+
+    selectedItem = property(lambda self: next((r for r in self.rows if r.on), None))
+
+
 class OrientStacks(FusionStandIn):
-    """Orient Part's OP 1 list: what it starts on, and after the machine is changed."""
-    def picked(self, last_id, last_name=None, on='m1', default='b'):
+    """Orient Part's OP 1 list: every machine's stacks, and the one picked sets the machine."""
+    def open(self, last_id, last_name=None, on='m1', default='b'):
         fj = self.load('fusion_job')
-        stacks = [{'id': 'a', 'name': 'A', 'machine': 'm1'}, {'id': 'b', 'name': 'B', 'machine': 'm1'},
-                  {'id': 'c', 'name': 'C', 'machine': 'm2'}]
-        ctl = fj.OrientController.__new__(fj.OrientController)
-        ctl.lib = types.SimpleNamespace(stacks_for=lambda m: [s for s in stacks if s['machine'] == m])
-        ctl.last_stack_id, ctl.last_stack = last_id, last_name
-        ctl.qs_cfg = {'defaults': {'op1_stack': default}}
-        ctl._machine = lambda: {'id': on}
-        got = []
-        items = types.SimpleNamespace(clear=lambda: None, add=lambda text, sel: got.append(text) if sel else None)
-        ctl.inputs = types.SimpleNamespace(itemById=lambda _id: types.SimpleNamespace(listItems=items))
-        ctl._start_jaws = lambda key: None
-        ctl._load_stacks()
-        self.assertEqual(len(got), 1)
-        return got[0]
+        c = fj.OrientController.__new__(fj.OrientController)
+        c.lib = types.SimpleNamespace(
+            machines={'m1': {'id': 'm1', 'name': 'M1'}, 'm2': {'id': 'm2', 'name': 'M2'}},
+            stacks={'a': {'id': 'a', 'name': 'A', 'machine': 'm1'}, 'b': {'id': 'b', 'name': 'B', 'machine': 'm1'},
+                    'c': {'id': 'c', 'name': 'A', 'machine': 'm2'}})        # the same name on two machines
+        def job_stack(m, urn):
+            return {'id': 'job|{}|{}'.format(m, urn), 'name': urn, 'machine': m, 'fixture': urn}
+        c.lib.job_stack = job_stack
+        c.lib.stack = lambda i: job_stack(*i.split('|')[1:]) if str(i).startswith('job|') else c.lib.stacks.get(i)
+        c.lib.job_fixtures = lambda m: {'m1': [('Vise', 'v'), ('Chuck', 'c')],
+                                        'm2': [('Chuck', 'c'), ('Pins', 'p')]}.get(m, [])
+        c.machines = {m['name']: m for m in c.lib.machines.values()}
+        c.last_stack_id, c.last_stack = last_id, last_name
+        c.qs_cfg = {'defaults': {'op1_stack': default}}
+        dds = {k: _DropDown() for k in ('machine', 'stack', 'op1_mc', 'op1_fx')}
+        for name, m in c.machines.items():
+            dds['machine'].add(name, m['id'] == on)
+        c.inputs = types.SimpleNamespace(itemById=dds.get)
+        for f in ('_start_jaws', '_load_rule', '_follow_wcs', '_follow_offsets', '_dv_visibility', 'refresh'):
+            setattr(c, f, mock.MagicMock())
+        c._load_stacks()
+        return c
+
+    def picked(self, *args, **kw):
+        c = self.open(*args, **kw)
+        return c.inputs.itemById('stack').selectedItem.name, c._machine()['name']
+
+    def pick(self, c, name):
+        next(r for r in c.inputs.itemById('stack') if r.name == name).isSelected = True
+        c.changed(types.SimpleNamespace(id='stack'))
 
     def test_start(self):
-        self.assertEqual(self.picked('b'), 'B')
-        self.assertEqual(self.picked('a'), 'A')                       # the job's own
-        self.assertEqual(self.picked('', default=''), 'A')            # nothing chosen: first, as before
-        self.assertEqual(self.picked(None), '(no stack)')             # built without one
-        self.assertEqual(self.picked('gone', 'A'), 'A')               # by name
-        self.assertEqual(self.picked('gone', default='gone'), 'A')
+        self.assertEqual(self.picked('b'), ('M1 › B', 'M1'))
+        self.assertEqual(self.picked('a'), ('M1 › A', 'M1'))                    # the job's own
+        self.assertEqual(self.picked('', default=''), ('M1 › A', 'M1'))         # nothing chosen: first, as before
+        self.assertEqual(self.picked(None), ('(no stack)', 'M1'))               # built without one
+        self.assertEqual(self.picked('gone', 'A'), ('M1 › A', 'M1'))            # by name, on the same machine
+        self.assertEqual(self.picked('gone', 'A', on='m2'), ('M2 › A', 'M2'))
+        self.assertEqual(self.picked('gone', default='gone'), ('M1 › A', 'M1'))
 
-    def test_machine_changed(self):
-        self.assertEqual(self.picked('b', on='m2'), 'C')              # default is for the other machine
-        self.assertEqual(self.picked('c', on='m1'), 'B')              # this machine has the default
+    def test_every_machines_stacks_are_listed(self):
+        c = self.open('b', on='m2')
+        self.assertEqual([r.name for r in c.inputs.itemById('stack')],
+                         ['Build for this job…', 'M2 › A', 'M1 › A', 'M1 › B', '(no stack)'])
+        self.assertEqual(c._machine()['name'], 'M1')                            # the stack wins
+
+    def test_picking_a_stack_sets_the_machine(self):
+        c = self.open('b')
+        self.assertFalse(c.inputs.itemById('machine').isVisible)
+        self.pick(c, 'M1 › A')                                                  # same machine: nothing to redo
+        c._load_rule.assert_not_called()
+        self.pick(c, 'M2 › A')
+        self.assertEqual(c._machine()['name'], 'M2')
+        c._load_rule.assert_called_once_with()
+        c._follow_wcs.assert_called_once_with()
+        c._follow_offsets.assert_called_once_with(machine_changed=True)
+
+    def rows(self, c, k):
+        return [r.name for r in c.inputs.itemById(k)], c.inputs.itemById(k).selectedItem.name
+
+    def test_build_for_this_job(self):
+        c = self.open('b')
+        c._jaw_now = {'op1': ('b', None)}
+        self.pick(c, 'Build for this job…')
+        self.assertFalse(c.inputs.itemById('machine').isVisible)
+        self.assertEqual(self.rows(c, 'op1_fx'), (['Vise', 'Chuck'], 'Vise'))
+        self.assertEqual(c._library_stack('op1')['id'], 'job|m1|v')
+        next(r for r in c.inputs.itemById('op1_fx') if r.name == 'Chuck').isSelected = True
+        c.changed(types.SimpleNamespace(id='op1_fx'))
+        c._jaw_now = {'op1': ('job|m1|c', None)}
+        next(r for r in c.inputs.itemById('op1_mc') if r.name == 'M2').isSelected = True
+        c.changed(types.SimpleNamespace(id='op1_mc'))
+        self.assertEqual(self.rows(c, 'op1_fx'), (['Chuck', 'Pins'], 'Chuck'))      # kept: it fits there too
+        self.assertEqual((c._library_stack('op1')['id'], c._machine()['name']), ('job|m2|c', 'M2'))
+        c._follow_offsets.assert_called_once_with(machine_changed=True)
+
+    def test_a_built_one_opens_as_it_was(self):
+        c = self.open('job|m2|p')
+        self.assertEqual(self.rows(c, 'stack')[1], 'Build for this job…')
+        self.assertEqual((c._library_stack('op1')['id'], c._machine()['name']), ('job|m2|p', 'M2'))
+
+    def test_without_a_stack_the_machine_is_picked(self):
+        c = self.open('c')
+        self.pick(c, '(no stack)')
+        self.assertTrue(c.inputs.itemById('machine').isVisible)
+        self.assertEqual(c._machine()['name'], 'M2')                            # stays where it was
 
 
 class MillingButtons(FusionStandIn):

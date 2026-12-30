@@ -292,6 +292,49 @@ class StackSignature(unittest.TestCase):
             self.assertIsNone(L.saved_shift(rec, 'op2'))
 
 
+class JobStackTests(unittest.TestCase):
+    """A stack built for one job from a machine and a fixture, without saving one."""
+    def setUp(self):
+        self.lib = build(os.path.join(tempfile.mkdtemp(), 'lib.json'))
+        self.dvf = 'dvf-5000-1'
+
+    def test_same_as_a_saved_one(self):
+        saved = self.lib.save_stack(vise_stack())
+        self.lib.save_stack({'name': 'pins', 'machine': self.dvf, 'fixture': 'urn:fix', 'mount': 'FM_Mount',
+                             'plate': {'urn': 'urn:plate', 'position': 'A', 'pattern': '52', 'rotation': 0}})
+        got = self.lib.job_stack(self.dvf, 'urn:vise')
+        self.assertEqual(L.stack_signature(got), L.stack_signature(saved))
+        self.assertEqual(L.stack_signature(self.lib.job_stack(self.dvf, 'urn:fix')),
+                         L.stack_signature(self.lib.stacks['pins']))
+        self.assertNotIn(got['id'], self.lib.stacks)
+
+    def test_found_again_by_its_id(self):
+        got = self.lib.job_stack(self.dvf, 'urn:vise')
+        self.assertTrue(L.is_job_stack(got))
+        self.assertEqual(self.lib.stack(got['id']), got)
+        saved = self.lib.save_stack(vise_stack())
+        self.assertFalse(L.is_job_stack(saved))
+        self.assertIs(self.lib.stack(saved['id']), saved)
+        for gone in (None, '', 'x', 'job|', 'job|nope|urn:vise', 'job|{}|urn:nope'.format(self.dvf)):
+            self.assertIsNone(self.lib.stack(gone))
+
+    def test_starts_with_the_jaws_a_saved_stack_uses(self):
+        self.assertEqual(self.lib.job_stack(self.dvf, 'urn:vise')['jaws']['urn'], 'urn:jaw')       # hard jaws first
+        self.assertEqual(self.lib.job_stack(self.dvf, 'urn:chuck')['jaws']['count'], 6)            # the most it can run
+        jaws = {'urn': 'urn:jaw', 'position': 'A', 'reversed': True, 'seat': nm.SEAT_STEP}
+        self.lib.save_stack(vise_stack(jaws=jaws))
+        for machine in (self.dvf, 'hmc'):
+            self.assertTrue(self.lib.job_stack(machine, 'urn:vise')['jaws']['reversed'])
+
+    def test_only_what_fits_the_machine_is_listed(self):
+        self.lib.register('urn:odd', 'Odd', nm.FIXTURE, ['FM_Mount', 'FM_ZP_75'])
+        self.lib.register('urn:nojaws', 'No jaws', nm.VISE, VISE, jaw_interface='none')
+        self.lib.register('urn:fix2', 'Pin fixture', nm.FIXTURE, ['FM_Mount', 'FM_ZP_52'])
+        self.assertEqual(self.lib.job_fixtures(self.dvf), [('125 vise', 'urn:vise'), ('3-jaw', 'urn:chuck'),
+                                                           ('Pin fixture (1)', 'urn:fix'), ('Pin fixture (2)', 'urn:fix2')])
+        self.assertIsNone(self.lib.job_stack('hmc', 'urn:vise')['plate'])                          # no plates: on the table
+
+
 if __name__ == '__main__':
     unittest.main()
 

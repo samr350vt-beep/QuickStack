@@ -9,6 +9,7 @@ import types
 import unittest
 from unittest import mock
 
+import own_log  # noqa: F401
 from qs import names as nm
 from qs.library import Library, stack_signature
 

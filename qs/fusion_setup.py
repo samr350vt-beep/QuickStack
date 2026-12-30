@@ -287,11 +287,11 @@ def find_setup(cam, name):
 
 
 def activate_op(key):
-    """Make this setup (key: prep, op1 or softjaw) the active one: Fusion shows the active setup's machine,
+    """Make this op's setup (key: prep, op1, op2... or softjaw) the active one: Fusion shows the active setup's machine,
     and leaves the last setup made active."""
     try:
-        setup = find_setup(_cam(adsk.core.Application.get()),
-                           {'prep': PREP_NAME, 'softjaw': SOFTJAW_SETUP_NAME}.get(key, OP1_NAME))
+        name = {'prep': PREP_NAME, 'softjaw': SOFTJAW_SETUP_NAME}.get(key) or 'OP {}'.format(key[2:])
+        setup = find_setup(_cam(adsk.core.Application.get()), name)
         if setup is not None and not setup.isActive:
             setup.activate()
     except Exception as ex:
@@ -1509,7 +1509,7 @@ class _Attach(adsk.core.CustomEventHandler):
                                              + traceback.format_exc(), 'QuickStack')
             finally:
                 _IN_COMMAND[0] = True
-        if _pending:
+        if _pending or _old_stacks():
             self._attach(app)
         if _pending or _calls:
             return                  # a call queued more work: the next event does it, then the last calls
@@ -1546,6 +1546,8 @@ class _Attach(adsk.core.CustomEventHandler):
                     notes.append('Fixtures not attached: {}'.format(ex))
                 problems += ['{}: {}'.format(name, n) for n in notes]
             trail.step('setups: fixtures attached')
+            if design:
+                problems += delete_old_stacks(design, cam)
             from .fusion_job import _save
             _save(design, 'QuickStack: fixtures attached')
         except Exception as ex:
@@ -1553,8 +1555,7 @@ class _Attach(adsk.core.CustomEventHandler):
             problems += ['{}: Fixtures not attached.'.format(p[0]) for p in _pending] + [str(ex)]
             _pending[:] = []                       # no event is coming for these, and _last waits for them
         if problems:
-            app.userInterface.messageBox('Fixtures not attached to every setup. Pick them in the setup '
-                                         '(Fixture tab) if needed:\n\n' + '\n'.join(problems), 'QuickStack')
+            app.userInterface.messageBox('Some setups need a look:\n\n' + '\n'.join(problems), 'QuickStack')
 
 
 def start():
@@ -1679,10 +1680,111 @@ def _uses_stack(setup, group):
         return False
 
 
+# What a setup can pick on a stack besides its bodies: its zero and its Part Attach Point.
+_STACK_PICKS = ('wcs_orientation_cSys', 'wcs_origin_point', 'wcs_orientation_axisZ', 'wcs_orientation_axisX',
+                'job_positionReference_origin_point')
+
+
+def _still_on(setup, group):
+    """What this setup still has on that stack ('part', 'fixtures', 'zero'...), or None. A list Fusion won't
+    read counts as being on it: a setup pointing at deleted bodies takes Fusion down."""
+    def on(items):
+        for x in items:
+            occ = x if hasattr(x, 'fullPathName') else x.assemblyContext
+            if occ is not None and '+' + group.name + '+' in '+' + occ.fullPathName + '+':
+                return True
+        return False
+    try:
+        if on(setup.models):
+            return 'part'
+        if on(setup.fixtures):
+            return 'fixtures'
+        for pname in _STACK_PICKS:
+            p = setup.parameters.itemByName(pname)
+            if p is not None and on(p.value.value or []):
+                return 'attach point' if pname.startswith('job_') else 'zero'
+    except Exception as ex:
+        trail.step('setups: {} could not be read ({})'.format(setup.name, ex))
+        clear_api_error()
+        return 'picks (Fusion could not read them)'
+    return None
+
+
+def _old_stacks():
+    try:
+        from . import fusion_stack
+        from .fusion_register import active_design
+        return fusion_stack.retired(active_design())
+    except Exception:
+        return []
+
+
+def delete_old_stacks(design, cam):
+    """Delete the stacks that were swapped out, now the setups have the new ones. Only after the command has
+    closed. One a setup is still on stays, hidden. Returns lines for the user about those."""
+    from . import fusion_stack
+    notes = []
+    for group in fusion_stack.retired(design):
+        name = group.name
+        users = [(s.name, _still_on(s, group)) for s in cam.setups]
+        users = ['{} ({})'.format(n, what) for n, what in users if what]
+        if not users:
+            trail.step('stack: deleting {} (no setup uses it)'.format(name))
+            try:
+                if group.deleteMe():
+                    continue
+            except Exception as ex:
+                trail.step('stack: {} not deleted ({})'.format(name, ex))
+                clear_api_error(cam)
+            notes.append('Fusion would not delete "{}". Delete it in the browser.'.format(name))
+            continue
+        trail.step('stack: {} kept, used by {}'.format(name, ', '.join(users)))
+        notes.append('"{}" is still used by {}, so it was kept, hidden. Pick the new stack there (or delete that '
+                     'setup), then click Build again to remove it.'.format(name, ', '.join(users)))
+    return notes
+
+
+def _softjaws_to_new(design):
+    """OP2 Softjaws was on jaws that were swapped out: put it on the new ones, once the command has closed."""
+    def move():
+        from . import fusion_stack, fusion_templates as ft
+        setup = find_setup(_cam(adsk.core.Application.get()), ft.SOFTJAW_SETUP)
+        group = fusion_stack._group(design, create=False, key='op2')
+        if setup is None or group is None or _uses_stack(setup, group):
+            return
+        jaws, rest = _jaws_and_rest(group)
+        trail.step('softjaw setup: moving to the new jaws')
+        notes = []
+        shown = group.isLightBulbOn
+        group.isLightBulbOn = True                       # in a hidden stack no jaw counts as visible
+        try:
+            err = _assign(setup, 'models', ['job_model'], [b for o in jaws for b in _bodies(o) if b.isVisible],
+                          compare=False)
+            if err:
+                notes.append(err)
+            _fixtures(setup, rest, notes)
+            _repoint_wcs(setup, [group], notes)
+        finally:
+            group.isLightBulbOn = shown
+        for n in notes:
+            trail.step('softjaw setup: ' + n)            # delete_old_stacks tells the user if it's still on the old one
+    queue_call(move)
+
+
+def _jaws_and_rest(group):
+    from . import fusion_stack
+    jaws, rest = [], []
+    for native in group.component.occurrences:
+        a = native.attributes.itemByName(fusion_stack.ATTR, fusion_stack.ROLE_ATTR)
+        (jaws if a and a.value.startswith('jaw') else rest).append(native.createForAssemblyContext(group))
+    return jaws, rest
+
+
 def softjaw_setup_after_build(design, soft, zero=None):
     """Build's part of the OP2 Softjaws setup. soft: OP 2 is on soft jaws, so the setup is made now, without
     toolpaths; Soft Jaws adds those once there's a pocket. One still waiting for its jaws to be cut, with no
     toolpaths in it, follows a change of stack: made again, or taken out when OP 2 isn't on soft jaws any more.
+    One made for jaws that were swapped out is put on the new jaws after the command.
     Returns notes, or None when there's no new setup."""
     from . import fusion_stack, fusion_templates as ft
     cam = _cam(adsk.core.Application.get())
@@ -1690,11 +1792,18 @@ def softjaw_setup_after_build(design, soft, zero=None):
     if kept is not None:
         waiting = design.attributes.itemByName('QuickStack', JAWS_WAITING)
         group = fusion_stack._group(design, create=False, key='op2')
-        if waiting is None or kept.allOperations.count or (soft and _uses_stack(kept, group)):
+        if soft and _uses_stack(kept, group):
             return None
-        trail.step('softjaw setup: OP 2 changed before its jaws were cut, taking the empty setup out')
+        if kept.allOperations.count or (soft and waiting is None):
+            if soft and fusion_stack.has_retired(design, 'op2'):
+                _softjaws_to_new(design)
+                return ['Toolpaths in OP2 Softjaws: re-pick anything they had on the old jaws, then Generate.'
+                        ] if kept.allOperations.count else []
+            return None
+        trail.step('softjaw setup: OP 2 changed, taking the empty setup out')
         kept.deleteMe()
-        waiting.deleteMe()
+        if waiting is not None:
+            waiting.deleteMe()
     if not soft:
         return None
     was = next((s for s in cam.setups if s.isActive), None)
@@ -1771,10 +1880,10 @@ def build_softjaw_setup(design, zero=None, cut=True):
                 return _jaws_now_cut(design)
     if kept is not None:
         if fusion_stack.has_retired(design, 'op2'):
-            # Its model may still be the old, hidden jaws: toolpaths on those look fine and are wrong.
-            return ['OP2 Softjaws setup kept, no toolpaths generated: an old OP 2 stack is still in this job '
-                    '("Workholding Op2 (old N)", hidden). Check that the setup\'s model is the new jaws, re-pick '
-                    'it if not, then right-click OP2 Softjaws > Generate.']
+            # It's on the old jaws until this closes: toolpaths made now look fine and are wrong.
+            _softjaws_to_new(design)
+            return ['OP2 Softjaws goes onto the new jaws after you close this message; no toolpaths generated. '
+                    'Re-pick anything its toolpaths had on the old jaws, then right-click OP2 Softjaws > Generate.']
         missing = []
         _missing_toolpaths(kept, design, 'softjaw', missing)
         if missing and not ft.has_toolpaths(kept):
@@ -1783,11 +1892,7 @@ def build_softjaw_setup(design, zero=None, cut=True):
     group = fusion_stack._group(design, create=False, key='op2')
     if group is None:
         return ['OP2 Softjaws: no OP 2 stack in this job.']
-    jaws, rest = [], []
-    for native in group.component.occurrences:
-        occ = native.createForAssemblyContext(group)
-        a = native.attributes.itemByName(fusion_stack.ATTR, fusion_stack.ROLE_ATTR)
-        (jaws if a and a.value.startswith('jaw') else rest).append(occ)
+    jaws, rest = _jaws_and_rest(group)
     shown = group.isLightBulbOn
     group.isLightBulbOn = True                       # in a hidden stack no jaw counts as visible
     jaw_bodies = [b for o in jaws for b in _bodies(o) if b.isVisible]

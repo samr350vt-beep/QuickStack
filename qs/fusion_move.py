@@ -15,7 +15,7 @@ from . import ops as qo
 from . import trail
 from . import xform as X
 from .library import saved_shift
-from .fusion_job import ATTR, SEAT_JOINT, STOCK_NAME, _recompute, _top_occ, _unground, block_dims, has_loose_block
+from .fusion_job import ATTR, SEAT_JOINT, STOCK_NAME, _recompute, _top_occ, _unground, block_dims, has_loose_block, saved_prep_sizes
 
 MOVE = 'move'                  # the role of a later stack's one joint: 'QS stack op2:move'
 SLIDE = 'slide '              # a jaw's or carrier's joint to its vise / chuck: 'QS stack op2:slide jaw1'
@@ -436,13 +436,14 @@ def place_block(design, shift):
     rot = [row[:3] for row in S._m4(stock.transform2)[:3]]
     along = moves.along(moves.stock_terms()[:2] + [[]], rot)
     vals = moves.values({'op1': shift})
+    past = saved_prep_sizes(stock.component)['line_past_cm']
     was = S._m4(part.transform2)
     try:
         trail.step('parameters: block on OP1_X and OP1_Y')
         _set_params(design, 'op1', shift)
         z = design.userParameters.itemByName(moves.param_names('op1')[2])
         for tag, dim in block_dims(stock.component):
-            dim.expression = moves.block_formula(tag, along)
+            dim.expression = moves.block_formula(tag, along, past)
         for p, t in zip(_offsets(seat)[:2], along):
             p.expression = moves.formula(t)
         _recompute(design)
@@ -458,7 +459,7 @@ def place_block(design, shift):
         return tuple(moves.value(t, vals) for t in along)
     except Exception:
         for tag, dim in block_dims(stock.component):
-            dim.expression = moves.block_formula(tag)
+            dim.expression = moves.block_formula(tag, None, past)
         for p in _offsets(seat)[:2]:
             p.expression = '0 mm'
         _recompute(design)

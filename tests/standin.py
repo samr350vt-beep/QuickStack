@@ -6,6 +6,8 @@ import types
 import unittest
 from unittest import mock
 
+import own_log  # noqa: F401
+
 
 class _Module(types.ModuleType):
     """adsk.core / adsk.fusion / adsk.cam: any class name exists, as an empty class."""

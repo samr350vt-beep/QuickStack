@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
+import own_log  # noqa: E402,F401
 import qs  # noqa: E402
 from qs import newfrom as N, ops, orient as om, pictures  # noqa: E402
 

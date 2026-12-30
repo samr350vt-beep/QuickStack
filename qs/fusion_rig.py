@@ -86,6 +86,8 @@ EXPLAIN = {
           'It tells QuickStack which way is up.',
     'xdir': 'Click a straight edge that runs along machine X: the long way of the plate, or the '
             'direction the jaws move on a vise.',
+    'file_x': 'For a round fixture with no straight edge to click: tick it, and X runs along the red X axis of this '
+              'file. Look at the red arrow by the view cube, or turn on the Origin folder, to see which way that is.',
     (nm.VISE, 'xdir'): 'Click a straight edge that will run along machine X when the vise sits on the '
                        'machine (stack rotation 0). On most setups that is the way the jaws move. If the '
                        'vise sits turned so the jaws move along machine Y, click an edge ACROSS the vise '
@@ -278,6 +280,7 @@ class _Controller(object):
         xs = i.addSelectionInput('xdir', 'X along', 'Click a straight edge along machine X')
         xs.addSelectionFilter('LinearEdges')
         xs.setSelectionLimits(1, 1)
+        i.addBoolValueInput('file_x', 'X along the file\'s own X axis (no edge to click)', True, '', False)
         i.addDropDownCommandInput('pattern', 'Stud pattern', adsk.core.DropDownStyles.TextListDropDownStyle)
         for pid, label, prompt, kinds, lo, hi in PICKS:
             s = i.addSelectionInput(pid, label, prompt)
@@ -306,6 +309,10 @@ class _Controller(object):
             return ON_VISE
         name = self.inputs.itemById('jaws_on').selectedItem.name
         return next(k for k, label in JAWS_ON if label == name)
+
+    def _file_x(self):
+        """X from the file's own X axis instead of an edge."""
+        return self._kind() != nm.CARRIAGE and bool(self.inputs.itemById('file_x').value)
 
     def _show(self):
         kind, i = self._kind(), self.inputs
@@ -341,11 +348,12 @@ class _Controller(object):
             for name in want:
                 pat.listItems.add(name, name == (cur if cur in want else '96'))
         xs = i.itemById('xdir')
-        xs.isVisible = kind != nm.CARRIAGE
-        xs.setSelectionLimits(0 if kind == nm.CARRIAGE else 1, 1)
+        i.itemById('file_x').isVisible = kind != nm.CARRIAGE
+        xs.isVisible = kind != nm.CARRIAGE and not self._file_x()
+        xs.setSelectionLimits(1 if xs.isVisible else 0, 1)
         i.itemById('reversible').isVisible = kind == nm.VISE
         steps = []
-        for pid in ['jaws_on', 'up', 'xdir', 'pattern'] + [p[0] for p in PICKS]:
+        for pid in ['jaws_on', 'up', 'xdir', 'file_x', 'pattern'] + [p[0] for p in PICKS]:
             inp = i.itemById(pid)
             if inp is None or not inp.isVisible:
                 continue
@@ -399,7 +407,7 @@ class _Controller(object):
             [_html(x) for x in steps] + ['<b>Tip:</b> ' + _html(tip)])
 
     def changed(self, inp):
-        if inp.id in ('kind', 'jaws_on'):
+        if inp.id in ('kind', 'jaws_on', 'file_x'):
             self._show()
 
     def _ents(self, pid):
@@ -425,7 +433,7 @@ class _Controller(object):
         up_from = 'wcs' if kind in (nm.PLATE, nm.ADAPTER) else REST_PICK.get(kind)
         if not i.itemById('up').selectionCount and not (up_from and i.itemById(up_from).selectionCount):
             return False
-        if kind != nm.CARRIAGE and not i.itemById('xdir').selectionCount:
+        if kind != nm.CARRIAGE and not self._file_x() and not i.itemById('xdir').selectionCount:
             return False
         on = self._jaws_on()
         sep = on == ON_CARRIER2
@@ -477,7 +485,9 @@ class _Controller(object):
         picks = {'up': up}
         if rest is not None:
             picks['rest'] = rest
-        if kind != nm.CARRIAGE:
+        if self._file_x():
+            picks['x'] = (1.0, 0.0, 0.0)         # straight up: rig.flat refuses it
+        elif kind != nm.CARRIAGE:
             edge = adsk.fusion.BRepEdge.cast(self._ents('xdir')[0])
             picks['x'] = tuple(b - a for a, b in zip(_vec(edge.startVertex.geometry),
                                                      _vec(edge.endVertex.geometry)))

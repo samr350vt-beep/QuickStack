@@ -112,7 +112,7 @@
 <h2>Each job</h2>
 <ol class="start">
   <li><a href="#newjob">New Job</a>: choose the customer's STEP.</li>
-  <li><a href="#orient">Orient Part</a> opens by itself: turn the part, pick the machine and its stacks, check the stock, click <b>Build</b>.</li>
+  <li><a href="#orient">Orient Part</a> opens by itself: turn the part, pick the stacks, check the stock, click <b>Build</b>.</li>
   <li><a href="#softjaws">Soft Jaws</a>, if OP 2 uses them.</li>
   <li>Program it in Manufacture.</li>
 </ol>
@@ -129,7 +129,7 @@
       <li><b>A design in the Data Panel folder (a copy)</b>: the folder open in the Data Panel.</li>
     </ul>
     <p>A copy goes into a new job, so the customer's model is never changed. Then <a href="#orient">Orient Part</a> opens.</p>
-    <p><b>Part name</b>: the job's file name, and part of each <a href="#newjob-programs">program comment</a>. Leave it blank to use the part file's name. The ending from <a href="#settings-jobs">Settings</a>, if there is one, is added to the file name only.</p>
+    <p><b>Part name</b>: the job's file name, and part of each <a href="#newjob-programs">program comment</a>. It starts as the open design's own name, or the Data Panel design's. For a file on your computer it starts blank, and blank uses that file's name. The ending from <a href="#settings-jobs">Settings</a>, if there is one, is added to the file name only.</p>
     <p><b>Work order</b> shows when <a href="#settings-workorders">work order folders</a> are on. Type the number; the first Build in Orient Part makes its folder.</p>
     <details class="sub" id="newjob-programs" data-find="o number program name comment 5551 post">
       <summary>Program numbers and comments</summary>
@@ -199,12 +199,13 @@
       </div>
     </details>
     <details class="sub" id="orient-stacks" data-find="how many setups op3 op4 add operation picture">
-      <summary>Machine, stacks and templates</summary>
+      <summary>Stacks, machine and templates</summary>
       <div>
         <ul>
-          <li><b>Machine</b>, then <b>Setups</b>: how many ops the job has. A new job starts with the number in <a href="#settings-defaults">Settings &gt; Defaults</a> (1, OP 1 only, unless you change it). Raise it to add OP 2, up to OP 6. Older jobs open with 2.</li>
+          <li><b>Setups</b>: how many ops the job has. A new job starts with the number in <a href="#settings-defaults">Settings &gt; Defaults</a> (1, OP 1 only, unless you change it). Raise it to add OP 2, up to OP 6. Older jobs open with 2.</li>
           <li>Each op starts with a line and its stack: <b>Prep stack</b> (dovetail jobs only), <b>OP 1 stack</b>, <b>OP 2 stack</b> … Everything down to the next line belongs to that op.</li>
-          <li>The stack is what holds the part in that op, or the raw block in Prep. Its <a href="#pictures">picture</a>, if it has one, shows under the list.</li>
+          <li>The stack is what holds the part in that op, or the raw block in Prep. Each is listed as machine › stack, and OP 1's sets the job's machine: its stock sizes, zero and work offset. <b>Machine</b> only shows when OP 1 is on <i>(no stack)</i>. Its <a href="#pictures">picture</a>, if it has one, shows under the list.</li>
+          <li><b>Build for this job…</b>, at the top of each stack list: pick a <b>Machine</b> and a <b>Fixture</b> instead of a saved stack. Only what fits that machine's plate is listed. It goes in the middle of the plate with no offsets, and its jaws start as in a saved stack with that fixture, else the first that fit. It's kept with the job and isn't added to your stacks. For two vises, a riser, an off-center position or offsets, make a stack.</li>
           <li><b>Template</b>, under each stack: a toolpath template from your Manufacture template library. It's added when QuickStack first makes that setup; a setup that already exists is never changed. Prep's can also be a template file. Its operations are resized to this job's dovetail; they're recognised by their strategy and tool.</li>
           <li>A new job starts with the stacks and templates chosen in <a href="#settings-defaults">Settings &gt; Defaults</a>.</li>
         </ul>
@@ -248,7 +249,7 @@
           <li><b>Rests on</b>: the chuck face or a jaw step, or the jaw step or top of the jaw base on a vise. A chuck's list can change when the jaws are reversed.</li>
           <li><b>Number of jaws</b>: on a chuck that runs more than one count.</li>
         </ul>
-        <p>A row shows only when there is something to choose. The clamping range, the checks and <a href="#softjaws">Soft Jaws</a> follow what you pick. The stack's picture still shows the jaws as the stack has them.</p>
+        <p>A row shows only when there is something to choose. Under <b>Build for this job</b>, <b>Jaws</b> always shows. If jaws you expect aren't listed, register them with the same jaw type as the vise or chuck. The clamping range, the checks and <a href="#softjaws">Soft Jaws</a> follow what you pick. The stack's picture still shows the jaws as the stack has them.</p>
         <p>Picking another stack starts the rows over from that stack. If soft jaws were already cut, run Soft Jaws again after a change.</p>
       </div>
     </details>
@@ -303,8 +304,8 @@
         <ul>
           <li>The Stock sizes are the raw block's. <b>Bottom</b> is what's left between the part and the top of the fixture. The dovetail and the facing are added under it, and any rounding goes between the part and the fixture.</li>
           <li>Prep gets the block upside down in the vise, with the facing on top and the dovetail and pin slot drawn on the model. Its toolpaths are yours to add: the Prep template is only for dovetail vise jaws.</li>
-          <li>The <b>Dovetail corner lines</b> sketch (under Stock) has a line along each corner of the dovetail, 3 mm past both ends of the block. Pick those for toolpaths, because the pin slot breaks up the model's own edge.</li>
-          <li>The <b>Pin slot cutter path</b> sketch is for roughing the slot with a 1/8" end mill: its outline for a 2D Slot, or its center line. It starts 1 mm clear of the dovetail, so the end mill plunges outside it.</li>
+          <li>The <b>Dovetail corner lines</b> sketch (under Stock) has a line along each corner of the dovetail, 3 mm past both ends of the block unless you change it in <a href="#settings-defaults">Settings</a>. Pick those for toolpaths, because the pin slot breaks up the model's own edge.</li>
+          <li>The <b>Pin slot cutter path</b> sketch is for roughing the slot with a 1/8" end mill: its outline for a 2D Slot, or its center line. It starts 1 mm clear of the dovetail, so the end mill plunges outside it. Set your own end mill and clearance in <a href="#settings-defaults">Settings</a>.</li>
           <li>The block can be narrower than the top of the fixture, as long as the dovetail fits: Result reminds you to keep tools clear of the fixture. You can also go from a wider block to a narrower one (or back) on a job that has setups.</li>
         </ul>
       </div>
@@ -326,7 +327,7 @@
       <div>
         <p><b>Result</b> shows the stock, part and dovetail sizes and what the jaws close on. A ✖ line means this stack can't hold the stock, and lists stacks that can. Change the stock or pick another stack.</p>
         <p><b>Under the part … (jaws grip …)</b>, for flat jaws in OP 1: the stock below the part, and how much of it the jaws hold. A ⚠ line shows when the jaws grip more than there is, because the tool could then hit them. Change what it names, or Build anyway. The grip is measured on the jaw in <a href="#register-jaw">Register</a>; for a jaw that isn't measured it's the <a href="#machine">machine's</a> number. To be warned sooner, set <b>OP 1 jaw clearance</b> in <a href="#settings-defaults">Settings &gt; Defaults</a>.</p>
-        <p><b>Build</b> makes the stock, places the stacks, creates the setups and saves the job. Setups are finished just after the dialog closes: wait for the result message. The first Build saves as it goes. After that, a Build that only moves what's already there saves once, at the end. It also leaves OP 1 alone when its stock, part, jaws and position haven't changed. When it's done, the stack, stock and part are centered in the window. An op that's upside down in the job, like Prep or OP 2, is seen from its own top, so the view cube looks turned over.</p>
+        <p><b>Build</b> makes the stock, places the stacks, creates the setups and saves the job. Setups are finished just after the dialog closes: wait for the result message. The first Build saves once the stock and stacks are in place, and again when the setups are made. If a stack can't be placed, nothing is saved: press Undo to get the job back as it was. After that, a Build that only moves what's already there saves once, at the end. It also leaves OP 1 alone when its stock, part, jaws and position haven't changed. When it's done, the stack, stock and part are centered in the window. An op that's upside down in the job, like Prep or OP 2, is seen from its own top, so the view cube looks turned over.</p>
       </div>
     </details>
     <p>Run Orient Part again any time: see <a href="#changing">Changing a job that has setups</a>. See also <a href="#toolpaths">Toolpaths</a> and <a href="#setups">The setups you get</a>.</p>
@@ -366,7 +367,8 @@
           <li><b>Part depth in the jaws</b>: from the jaw top down to the face the part rests on.</li>
           <li><b>Part rests</b>: <i>On the pocket floor</i>, or <i>On parallels</i> (the pocket is cut right through and the jaws grip only the sides).</li>
           <li><b>Corner relief end mill</b>: the cutter for the relief at each sharp corner (.0625" to start with; set your own in <a href="#settings-defaults">Settings &gt; Defaults</a>).</li>
-          <li><b>Relief clearance past part corners</b> (.010") keeps the part's corner off the jaw. <b>Fillet where reliefs meet walls</b> (.010") rounds the edge of each relief.</li>
+          <li><b>Relief style</b>: <i>End mill size</i> (to start with) cuts a circle the size of the end mill. <i>Drilled, sized to the corner</i> makes a hole just big enough that the end mill never runs into the corner. For a 1/4" end mill at a square corner that's a .192" hole, and it leaves more of the wall to hold the part. Drill the holes, then mill the pocket. Corners sharper than about 65° get a hole bigger than the end mill, and corners sharper than 30° get the end mill size. Jaws you've already cut keep their style until you change it here.</li>
+          <li><b>Relief clearance past part corners</b> (.010") keeps the part's corner off the jaw. A drilled relief also goes that far past where the end mill stops on each wall. <b>Fillet where reliefs meet walls</b> (.010") rounds the edge of each relief.</li>
           <li><b>Jaw gap when cutting</b>: starts at Orient Part's <a href="#orient-gap">Jaw gap</a>, and a change here is saved there too. It must be smaller than the part and inside what the vise opens to, or nothing is cut and nothing moves.</li>
           <li><b>Sections through the depth</b>: the part is always looked at wherever its shape changes. This adds evenly spaced looks in between: use more for curved sides.</li>
         </ul>
@@ -395,7 +397,7 @@
           <li>Fixtures: the rest of the OP 2 stack, on OP 2's machine. Toolpaths: the <b>Jaw cut</b> template from Orient Part.</li>
         </ul>
         <p>Cutting the jaws again leaves this setup as it is: re-pick its model and regenerate.</p>
-        <p>If an old OP 2 stack is still in the job (<i>Workholding Op2 (old N)</i>, hidden), nothing in this setup is generated for you. Check that its model is the new jaws first.</p>
+        <p>If you swap to other soft jaws, this setup goes onto the new ones. Its toolpaths aren't generated for you: re-pick anything they had on the old jaws first. If you swap to jaws that aren't soft, the setup is taken out, unless it has toolpaths.</p>
       </div>
     </details>
   </div>
@@ -452,7 +454,7 @@
     <details class="sub" id="changing-stack">
       <summary>Swapping a stack</summary>
       <div>
-        <p>The old stack isn't deleted, because setups may still use it. It's hidden as <i>Workholding … (old N)</i>. Once each setup shows the new stack on its Fixture tab, delete the old group.</p>
+        <p>The setups get the new stack just after the window closes, and then the old one is deleted. If a setup is still on it, for example one you made yourself, QuickStack names the setup and keeps the old stack, hidden as <i>Workholding … (old N)</i>. Pick the new stack in that setup, then click <b>Build</b> again to remove the old one.</p>
         <p>If one of the new stack's fixtures can't be found (its file is gone, or Fusion is offline and it isn't saved on this computer), QuickStack names it and leaves the old stack in place.</p>
       </div>
     </details>
@@ -522,6 +524,7 @@
         <ul>
           <li><b>Up</b>: a face that points up as it sits on the machine. On a plate, vise, jaw or carrier you can leave it empty: it's taken from the top, bottom or "sits on" face.</li>
           <li><b>X along</b>: a straight edge that runs along machine X as it sits on the machine. On a vise that's usually the way the jaws move. If the vise sits turned so the jaws move along machine Y, click an edge across the vise.</li>
+          <li><b>X along the file's own X axis</b>: tick it for a round fixture with no straight edge to click, such as a collet chuck. X then runs along the red X axis of the file.</li>
         </ul>
       </div>
     </details>
@@ -708,7 +711,7 @@
 <details class="sec" id="stack" data-find="combination workholding">
   <summary><img src="../resources/stack/32x32.png" alt=""><span>Stack <span class="why">Save a set of fixtures you can pick for a job</span></span></summary>
   <div class="body">
-    <p>Pick the machine, name the stack, then pick its fixtures from the bottom up. <b>Check</b> must say <i>Ready to save</i>. For Left / Right or reversed versions, use <a href="#library">Library</a> → <b>Duplicate</b> and change the copy.</p>
+    <p>Make stacks for the setups you use all the time; for a one-off, use <a href="#orient-stacks">Build for this job</a> in Orient Part. Pick the machine, name the stack, then pick its fixtures from the bottom up. <b>Check</b> must say <i>Ready to save</i>. For Left / Right or reversed versions, use <a href="#library">Library</a> → <b>Duplicate</b> and change the copy.</p>
     <details class="sub" id="stack-plates" data-find="adapter riser rotation position second vise long part">
       <summary>Plates, riser, second vise</summary>
       <div>
@@ -849,8 +852,9 @@
           <li><b>Orient Part</b>: <b>Face is</b>, <b>Setups</b> (how many ops a new job starts with), <b>OP 2 offset</b> and <b>Stock mode</b>. The WCS is set on each <a href="#machine-wcs">machine</a>.</li>
           <li><b>Orient Part: OP 1 jaw clearance</b>: the least room you want between the part and the top of the flat OP 1 jaws, for example .020". Orient Part <a href="#orient-build">warns</a> when there's less, on every job. It doesn't change the stock size. 0 (to start with) warns only when the part sits down between the jaws.</li>
           <li id="settings-notes"><b>Workholding in setup notes</b>: Yes makes Build and <a href="#softjaws">Soft Jaws</a> write each op's stack, plate, vise or chuck and jaws in its setup's notes, with the jaws you picked for that job. A post that prints the setup notes then shows them at the top of the program. Your own notes stay below them. Don't edit QuickStack's lines: the next Build writes them again. No (to start with) takes them out at the next Build.</li>
-          <li><b>After Build: Show</b>: <i>Only the first op's stack</i> hides the other ops' workholding when Build adds stacks to a job, so you see Prep's (or OP 1's if there's no Prep), and makes that op's setup the active one, so its machine shows too. Turn the others on with the light bulb on <b>Workholding Op2</b> and so on. To see another op, make its setup active as well. <a href="#softjaws">Soft Jaws</a> does the same for OP 2's stack. What you show or hide after that stays that way. <i>Every op's stack</i> (to start with) hides nothing.</li>
-          <li><b>Soft jaw relief end mill</b>: the <b>Corner relief end mill</b> <a href="#softjaws-dialog">Soft Jaws</a> starts with on a job whose jaws haven't been cut yet.</li>
+          <li><b>After Build: Show</b>: <i>Only the first op's stack</i> hides the other ops' workholding when Build adds stacks to a job, so you see Prep's (or OP 1's if there's no Prep). Swap one op's stack in a job you've built, and you see that op's. It also makes that op's setup the active one, so its machine shows too. Turn the others on with the light bulb on <b>Workholding Op2</b> and so on. To see another op, make its setup active as well. <a href="#softjaws">Soft Jaws</a> does the same for OP 2's stack. What you show or hide after that stays that way. <i>Every op's stack</i> (to start with) hides nothing.</li>
+          <li><b>Soft jaw relief end mill</b>: the <b>Corner relief end mill</b> <a href="#softjaws-dialog">Soft Jaws</a> starts with on a job whose jaws haven't been cut yet. <b>Soft jaw relief style</b> does the same for its <b>Relief style</b>.</li>
+          <li><b>Dovetail prep</b>: the end mill that roughs the pin slot, how far clear of the dovetail it plunges, and how far the guide lines run past the block, for <a href="#orient">dovetail fixtures</a>. New jobs only: one you already built keeps its own.</li>
           <li><b>Stacks and templates</b>: the stack and template a new job starts with in OP 1 and OP 2, the <b>Jaw cut</b> template for cutting the soft jaws, and the <b>Prep template</b> that cuts the dovetail: one from your template library, or a <code>.f3dhsm-template</code> file (<b>Choose template file…</b>). The OP 1 stack sets the machine too. OP 2's show once you set <b>Setups</b> to 2 or more, also on a job built with OP 1 only. <i>Last one I used</i> is the template from your last Build. Pick <b>(none)</b> to start new jobs without a template. OP 3 and up follow OP 2: the last one used, or none. New From Job uses the parent's stacks and its operations.</li>
           <li><b>Toolpaths: Generate</b>: see <a href="#toolpaths">Toolpaths</a>.</li>
           <li><b>Milling &gt; Setup buttons</b>: tick the QuickStack buttons you want in Manufacture, on the <b>Milling</b> tab, next to New Setup. They change when you click OK. Every button stays on the QUICKSTACK tab, ticked or not. This is for this computer only.</li>
@@ -893,7 +897,7 @@
   <tr><td>⚠ NOT SAVED</td><td>The job is built and still open, but it isn't saved anywhere yet. The line says why: no folder chosen, the server can't be reached, or the settings couldn't be read. Fix it in <a href="#settings-jobs">Settings</a> and click Build in Orient Part again, or save it yourself.</td></tr>
   <tr><td>Setups need a look</td><td>The line says which setting didn't take. Set it by hand in that setup.</td></tr>
   <tr><td>Toolpaths out of date, or not generated</td><td>Right-click the setup &gt; <b>Generate</b>. See <a href="#toolpaths">Toolpaths</a>.</td></tr>
-  <tr><td>A hidden "Workholding … (old N)" in the browser</td><td>The stack you swapped out. See <a href="#changing-stack">Swapping a stack</a>.</td></tr>
+  <tr><td>A hidden "Workholding … (old N)" in the browser</td><td>A stack you swapped out that a setup still uses, or one from an older QuickStack. The next <b>Build</b> deletes it if nothing uses it. See <a href="#changing-stack">Swapping a stack</a>.</td></tr>
   <tr><td>⚠ This folder is in OneDrive (or Dropbox, Google Drive …)</td><td>Your jobs stay out of Fusion's cloud, but that program normally uploads the folder they're exported to. If they may not leave this computer, choose another folder in <a href="#settings-jobs">Settings</a> and move the ones already there.</td></tr>
   <tr><td>⚠ This design was NOT saved</td><td>QuickStack couldn't check whether the design has to stay on this computer, so it stopped Fusion's Save. Try again. If it keeps happening, export it yourself (File → Export, <code>.f3d</code>). Only if you're sure it may go to the cloud: stop QuickStack (Utilities → Add-Ins), then save.</td></tr>
   <tr><td>This job was not started … cloud save block is not on</td><td>Jobs may have to stay on this computer, and QuickStack can't stop Fusion's Save from uploading them right now. Stop and Run QuickStack. If it comes back, don't start the job: Fusion may have changed in an update.</td></tr>

@@ -54,14 +54,14 @@ def stack_terms(key, base_rot, follow_op1):
 # The block on a dovetail fixture: OP1_X and OP1_Y move the block and the part, and the dovetail stays with
 # the fixture. These are the sketch dimensions, all from the middle of the fixture, that place the block.
 BLOCK_DIMS = {'x+': 'StockX / 2 + ({x})', 'y+': 'StockY / 2 + ({y})',
-              'line x+': 'StockX / 2 + 3 mm + ({x})', 'line x-': 'StockX / 2 + 3 mm - ({x})'}
+              'line x+': 'StockX / 2 + {past} + ({x})', 'line x-': 'StockX / 2 + {past} - ({x})'}
 
 
-def block_formula(tag, along_block=None):
+def block_formula(tag, along_block=None, past=0.3):
     """The formula for one of BLOCK_DIMS. along_block: the shift's terms along the block's X and Y (moves.along),
-    or None for a block in the middle."""
+    or None for a block in the middle. past: how far (cm) the guide lines run past the block."""
     x, y = [formula(t) for t in along_block[:2]] if along_block else ('0 mm', '0 mm')
-    return BLOCK_DIMS[tag].format(x=x, y=y)
+    return BLOCK_DIMS[tag].format(x=x, y=y, past='{:g} mm'.format(round(past * 10, 6)))
 
 
 def turned_back(shift, degrees):

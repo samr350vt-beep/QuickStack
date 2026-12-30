@@ -189,6 +189,49 @@ class PrepToolpaths(FusionStandIn):
         self.assertIn('Check their picks', notes)
 
 
+class OldStacks(FusionStandIn):
+    """A swapped-out stack is deleted once no setup is on it. A setup pointing at deleted bodies takes Fusion down."""
+    def left(self, on='new', prop='fixtures', unreadable=False):
+        fs, st = self.load('fusion_setup'), self.load('fusion_stack')
+        old = types.SimpleNamespace(name='Workholding Op2 (old 1):1', deleteMe=mock.Mock(return_value=True))
+        path = 'CAM Component:1+Job:1+{}+Vise:1'.format(old.name if on == 'old' else 'Workholding Op2:1')
+        body = types.SimpleNamespace(assemblyContext=types.SimpleNamespace(fullPathName=path))
+        picks = {'wcs_orientation_cSys': [body] if prop == 'zero' else []}
+
+        class Setup:
+            name = 'OP 2'
+            models = [body] if prop == 'models' else []
+            parameters = types.SimpleNamespace(itemByName=lambda n: types.SimpleNamespace(
+                value=types.SimpleNamespace(value=picks[n])) if n in picks else None)
+
+            @property
+            def fixtures(self):
+                if unreadable:
+                    raise RuntimeError('3 : object is invalid')
+                return [body] if prop == 'fixtures' else []
+        with mock.patch.object(st, 'retired', return_value=[old]):
+            notes = fs.delete_old_stacks(None, types.SimpleNamespace(setups=[Setup()]))
+        return old.deleteMe.called, ' '.join(notes)
+
+    def test_deleted_once_the_setups_are_on_the_new_one(self):
+        self.assertEqual(self.left(), (True, ''))
+
+    def test_kept_while_a_setup_is_on_it(self):
+        for prop, what in (('fixtures', 'fixtures'), ('models', 'part'), ('zero', 'zero')):
+            deleted, notes = self.left('old', prop)
+            self.assertFalse(deleted, prop)
+            self.assertIn('OP 2 ({})'.format(what), notes)
+
+    def test_kept_when_a_setup_cannot_be_read(self):
+        self.assertFalse(self.left(unreadable=True)[0])
+
+    def test_after_the_setups_get_the_new_stack(self):
+        import inspect
+        src = inspect.getsource(self.load('fusion_setup')._Attach._attach)
+        self.assertLess(src.index('_repoint_wcs('), src.index('delete_old_stacks('))
+        self.assertLess(src.index('delete_old_stacks('), src.index('_save(design'))
+
+
 class SoftJawToolpaths(FusionStandIn):
     def kept(self, *groups):
         """Soft Jaws run again on a job that has its OP2 Softjaws setup, with these stacks in the job."""
@@ -213,7 +256,7 @@ class SoftJawToolpaths(FusionStandIn):
         queued, notes = self.kept(None, 'op1', 'op2_old1', 'op2')
         self.assertFalse(queued)
         self.assertIn('no toolpaths generated', notes)
-        self.assertIn('model is the new jaws', notes)
+        self.assertIn('goes onto the new jaws', notes)
 
 
 if __name__ == '__main__':

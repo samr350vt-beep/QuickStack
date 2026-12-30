@@ -81,6 +81,13 @@ class ShapeTests(unittest.TestCase):
         self.assertAlmostEqual(wide[0][1], 1.18375)                      # as first drawn for the 16 mm one
         self.assertIsNone(dt.FixtureDovetail(7.6, 3.5, dict(DTS8, pin_x_cm=0)).slot_path())
 
+    def test_the_shops_own_prep_sizes(self):
+        self.assertAlmostEqual(abs(self.dv.corner_lines(7.6, 0.5)[0][0][0]), 4.3)
+        outline, (start, _) = self.dv.slot_path(0.3, 0.2)
+        self.assertTrue(closed(outline))
+        self.assertAlmostEqual(start[1] - 0.15 - self.dv.top / 2, 0.2)
+        self.assertAlmostEqual(outline[1][1][0] - outline[1][0][0], 0.3)
+
     def test_cuts_beside_the_dovetail_leave_the_same_outline(self):
         right, left = self.dv.cut_rings()
         self.assertTrue(closed(right) and closed(left))

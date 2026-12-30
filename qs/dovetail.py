@@ -37,6 +37,21 @@ SLOT_CUTTER = 0.3175            # the end mill that roughs the pin slot (1/8")
 PLUNGE_CLEAR = 0.1              # it plunges this far clear of the dovetail's widest edge
 CUT_PAST = 30.0                 # the cut beside the dovetail runs this far out, past any block
 LINE_PAST = 0.3                 # the corner lines for picking run this far past the stock
+MAX_SLOT_CUTTER = 0.4           # a bigger end mill doesn't fit the pin slot
+
+# The shop's own sizes for the sketches Prep's toolpaths are picked from (Settings > Defaults).
+PREP_SIZES = {'slot_cutter_cm': SLOT_CUTTER, 'plunge_clear_cm': PLUNGE_CLEAR, 'line_past_cm': LINE_PAST}
+
+
+def prep_sizes(saved):
+    """PREP_SIZES with the saved ones in place, leaving out any that can't be used."""
+    out = dict(PREP_SIZES)
+    for k in out:
+        v = (saved or {}).get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0:
+            if k != 'slot_cutter_cm' or 0 < v <= MAX_SLOT_CUTTER + 1e-9:
+                out[k] = float(v)
+    return out
 
 # What Register asks for: key, label, start value, tooltip.
 FIELDS = (
@@ -172,12 +187,12 @@ class FixtureDovetail(object):
         flip = lambda p: None if p is None else (-p[0], p[1])
         return [right, [(flip(q), flip(p), flip(m)) for p, q, m in reversed(right)]]
 
-    def corner_lines(self, stock_x):
-        """[(start, end)] in (x, y, z): where each side of the dovetail meets the land, LINE_PAST beyond both
+    def corner_lines(self, stock_x, past=LINE_PAST):
+        """[(start, end)] in (x, y, z): where each side of the dovetail meets the land, `past` beyond both
         ends of the stock. The pin slot breaks up the model's own edge, so these are for picking.
         A toolpath follows a sketch line the way it is drawn, with the cutter on its left (climb). Prep has
         the block upside down, so each line is drawn to put the cutter outside the dovetail there."""
-        y, x = self.width / 2.0 + _corner()[0], stock_x / 2.0 + LINE_PAST
+        y, x = self.width / 2.0 + _corner()[0], stock_x / 2.0 + past
         return [((s * x, s * y, self.depth), (-s * x, s * y, self.depth)) for s in (-1, 1)]
 
     def slot(self):
@@ -192,15 +207,15 @@ class FixtureDovetail(object):
         return [(ring[k], ring[k + 1], None) for k in range(len(ring) - 1)] + \
                [(ring[-1], ring[0], (x, -SLOT_END - r))]
 
-    def slot_path(self):
+    def slot_path(self, cutter=SLOT_CUTTER, clear=PLUNGE_CLEAR):
         """For roughing the pin slot, or None without a pin: (outline, centre line). The outline is what a
-        SLOT_CUTTER end mill sweeps, as [(p, q, mid)] in (x, y); the centre line is (start, end). It starts
-        outside the dovetail, where the end mill plunges, and stops where the slot's half round is centred.
+        `cutter` end mill sweeps, as [(p, q, mid)] in (x, y); the centre line is (start, end). It starts
+        `clear` of the dovetail, where the end mill plunges, and stops where the slot's half round is centred.
         Both belong at the slot's floor, which is level with the land."""
         if not self.pin_x:
             return None
-        x, r = self.pin_x, SLOT_CUTTER / 2.0
-        far, near = self.top / 2.0 + PLUNGE_CLEAR + r, -SLOT_END
+        x, r = self.pin_x, cutter / 2.0
+        far, near = self.top / 2.0 + clear + r, -SLOT_END
         outline = [((x - r, near), (x - r, far), None), ((x - r, far), (x + r, far), (x, far + r)),
                    ((x + r, far), (x + r, near), None), ((x + r, near), (x - r, near), (x, near - r))]
         return outline, ((x, far), (x, near))

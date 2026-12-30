@@ -573,11 +573,11 @@ def _work_offset(setup, n, notes):
 
 def _place_wcs(setup, choice, groups, flip, notes, design, root=None, axes=None, part=None):
     """A new setup's WCS and Part Attach Point. Attach point: where the stack sits on the machine.
-    WCS by choice: Pallet Top Center (there too), Model Top Center (the part's side toward the
-    spindle in that op), Stock Top / Bottom Center (OP 1), or Model Bottom Center (OP 2 and later,
-    flip True: the side down on the jaws). With a stack, the WCS axes are
-    always its plate's. Pallet with no stack plate falls back to Stock Top Center on OP 1 and Model
-    Bottom Center on OP 2. axes: (x, z) in the job for a later op whose part sits on a side
+    WCS by choice: Table Top Center (there too) or Model Top Center (the part's side toward the
+    spindle in that op); or one that jobs and settings from before 0.45 can still have: Stock Top /
+    Bottom Center (OP 1), Model Bottom Center (OP 2: the side down on the jaws). flip: OP 2 and
+    later. With a stack, the WCS axes are always its plate's. Table Top with no stack plate falls
+    back to Model Top Center. axes: (x, z) in the job for a later op whose part sits on a side
     (not the plain flip), used when there's no stack plate. A stack or part that isn't square to
     the job (a picked angled face) takes its WCS axes from its own faces (part: the Part
     occurrence, for that case)."""
@@ -586,16 +586,14 @@ def _place_wcs(setup, choice, groups, flip, notes, design, root=None, axes=None,
         _remember_pallet(design, setup.name, _attach_at(setup, jo, notes), ATTACH_ATTR)
     if choice == WCS_PALLET:
         if jo is None:
-            notes.append('WCS: no stack plate found for Pallet Top Center; {} used.'.format(
-                'Model Bottom Center' if flip else 'Stock Top Center'))
+            notes.append('WCS: no stack plate found for Table Top Center; Model Top Center used.')
         elif _wcs_at(setup, jo, notes):
             _remember_pallet(design, setup.name, True)
             return
     _remember_pallet(design, setup.name, False)
     _remember_pallet(design, setup.name, False, AXES_ATTR)
-    # Later ops have no stock box point of their own: anything else falls back to Model Bottom Center.
-    origin = 'model' if flip or choice == WCS_MODEL_TOP else 'stock'
-    side = 'top' if choice == WCS_MODEL_TOP or not (flip or choice == WCS_STOCK_BOTTOM) else 'bottom'
+    origin = 'stock' if choice in (WCS_STOCK_TOP, WCS_STOCK_BOTTOM) and not flip else 'model'
+    side = 'bottom' if choice in (WCS_MODEL_BOTTOM, WCS_STOCK_BOTTOM) else 'top'
     # Axes: the stack plate's, so the stack sits the right way round on the machine (an OP 2
     # stack is turned over left over right: X reversed). No stack: the job's axes, flipped left
     # over right for OP 2. The box point is picked after the axes, so it's in the WCS's own frame:
@@ -820,7 +818,9 @@ def _repoint_wcs(setup, groups, notes):
         keep = box.expression if box is not None else None
         if _orient_to(setup, jo, notes, design.rootComponent, groups) and keep:
             try:
-                setup.parameters.itemByName('wcs_origin_boxPoint').expression = keep   # same side, new axes
+                box = setup.parameters.itemByName('wcs_origin_boxPoint')
+                if box.expression != keep:
+                    box.expression = keep                          # same side, new axes
             except Exception as ex:
                 notes.append('WCS box point not put back after the stack change: {}'.format(ex))
 
@@ -1062,18 +1062,19 @@ def _missing_toolpaths(setup, design, key, notes):
 
 
 def later_op(n, fixtures=None, machine_url=None, soft=False, kept=False, wcs=OP2_WCS_DEFAULT,
-             offset=None, offset_changed=False, axes=None, wcs_changed=False):
+             offset=None, offset_changed=False, axes=None, wcs_changed=False, turned=False):
     """What build_setups needs for OP n (n >= 2). axes: (x, z) of the part's pose in the job when
     it sits on a side rather than the plain flip (None for the flip). wcs_changed / offset_changed:
-    Orient's choice differs from the one saved with the job, so an existing setup gets it again."""
+    Orient's choice differs from the one saved with the job, so an existing setup gets it again.
+    turned: the kept stack sits turned another way in the job than before."""
     return {'n': n, 'key': qo.key(n), 'name': qo.name(n), 'fixtures': fixtures, 'machine_url': machine_url,
             'soft': soft, 'kept': kept, 'wcs': wcs,
             'offset': offset if offset is not None else qo.default_offset(n),
-            'offset_changed': offset_changed, 'axes': axes, 'wcs_changed': wcs_changed}
+            'offset_changed': offset_changed, 'axes': axes, 'wcs_changed': wcs_changed, 'turned': turned}
 
 
 def build_setups(app, part, stock, fixtures, dovetail, machine_url='', prep_fixtures=None,
-                 prep_machine_url=None, op1_kept=False, prep_kept=False, op1_wcs=WCS_STOCK_TOP,
+                 prep_machine_url=None, op1_kept=False, prep_kept=False, op1_wcs=WCS_MODEL_TOP,
                  later=(), op_count=None):
     """Create or update Prep (dovetail jobs), OP 1, and OP 2 .. OP n (`later`, from later_op).
     Returns {name: notes}. op1_wcs: the OP 1 WCS choice (defaults.op1_wcs); each later op has the job's
@@ -1199,6 +1200,9 @@ def build_setups(app, part, stock, fixtures, dovetail, machine_url='', prep_fixt
                 _fixtures(setup, op['fixtures'], notes)
             elif op['kept']:
                 trail.step('setups: {} fixtures kept (stack unchanged)'.format(name))
+                if op.get('turned') and not op['wcs_changed']:
+                    # The WCS axes are the plate's: they turn with it (only ones QuickStack set).
+                    _repoint_wcs(setup, op['fixtures'], notes)
             else:
                 # Always give the setup its new stack: Fusion often keeps the old fixture list when
                 # asked to clear it (the log shows "left after release: 5"), and a setup left
@@ -1498,6 +1502,49 @@ def stop():
         _timer[0].cancel()
         _timer[0] = None
     _attach_handlers.clear()
+
+
+def name_programs(design, only=None):
+    """Fill in each setup's program number and comment from the work order and part name (workorder.py).
+    only: one slot ('softjaw'). Returns notes."""
+    import json
+    from . import workorder as W
+    from .fusion_job import _job_name
+    from .newfrom import key_for
+    cam = _cam_product(design.parentDocument)
+    wo = design.attributes.itemByName('QuickStack', 'work_order')
+    done = design.attributes.itemByName('QuickStack', 'programs')
+    try:
+        last = json.loads(done.value)
+    except (AttributeError, ValueError):
+        last = {}
+    part, notes, numbers = _job_name(design), [], []
+    for setup in (cam.setups if cam else []):
+        slot = key_for(setup.name)
+        if slot not in W.PROGRAM_DIGIT or (only and slot != only):
+            continue
+        was = last.get(slot) or [None, None]
+        want = [W.program_number(wo.value if wo else '', slot), W.program_comment(part, slot)]
+        for k, (param, untouched) in enumerate((('job_programName', W.FUSION_NUMBERS), ('job_programComment', ('',)))):
+            try:
+                p = setup.parameters.itemByName(param)
+                new = W.fill_in(str(p.value.value), want[k], was[k], untouched)
+                if new is not None:
+                    p.value.value = new
+                    if str(p.value.value) != new:
+                        raise RuntimeError('Fusion kept ' + repr(p.value.value))
+                    was[k] = new
+                if k == 0:
+                    numbers.append(str(p.value.value))
+            except Exception as ex:
+                clear_api_error(cam)
+                trail.step('setups: {} {} not set ({})'.format(setup.name, param, ex))
+                notes.append('{}: program {} not filled in. Type it in the setup, Post Process tab.'.format(
+                    setup.name, 'comment' if k else 'number'))
+        last[slot] = was
+    design.attributes.add('QuickStack', 'programs', json.dumps(last))
+    warn = W.number_warning(numbers)
+    return notes + ([warn] if warn else [])
 
 
 def build_softjaw_setup(design):

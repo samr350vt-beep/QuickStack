@@ -8,9 +8,10 @@ import adsk.core
 import adsk.fusion
 
 from . import names as nm
-from .library import Library, LibraryError, WCS_LABELS, WCS_STOCK_TOP, OP1_WCS, machine_wcs
+from . import defaults as qd
+from .library import Library, LibraryError, OP1_WCS_OLD, OP2_WCS_OLD, WCS_LABELS, wcs_choices
 from .orient import StockRule
-from .fusion_register import library_path, open_library
+from .fusion_register import library_path, load_config, open_library
 
 MACHINE_CMD = 'QuickStack_Machine'
 STACK_CMD = 'QuickStack_Stack'
@@ -203,20 +204,16 @@ class MachineController(object):
             self.fusion_machines = fusion_machinelib.list_machines()
         except Exception:
             self.fusion_machines = []
-        _label_above(i, 'wcs_op1', 'OP 1 WCS (where new OP 1 setups put X0 Y0 Z0)')
-        dd = _wide(i.addDropDownCommandInput('wcs_op1', '', adsk.core.DropDownStyles.TextListDropDownStyle))
-        _fill(dd, [WCS_LABELS[k] for k in OP1_WCS])
-        from . import defaults as qd
-        from .fusion_register import load_config
-        over = qd.get(load_config())['op1_wcs']
-        if over:
-            i.addTextBoxCommandInput('wcs_note', '', 'Not used now: Settings > Defaults > OP 1 WCS is {} for every '
-                                                     'machine.'.format(WCS_LABELS[over]), 2, True).isFullWidth = True
-        dd.tooltip = ('Used while Settings > Defaults > OP 1 WCS says Set in Machine.\n'
-                      'Stock Top Center / Stock Bottom Center: the stock box. Model Top Center: the top center '
-                      'of the part. Pallet Top Center: the '
-                      'FM_PlateMount of the plate the stack sits on (adapter or zero-point plate), with '
-                      'its X, Y and Z. OP 2\'s WCS is picked for each job in Orient Part.')
+        for key, label, tip in (
+                ('op1', 'OP 1 WCS default', 'Where new OP 1 setups on this machine put X0 Y0 Z0.\n'),
+                ('op2', 'OP 2 WCS default', 'Where OP 2 and later start in Orient Part when their stack is on this '
+                                            'machine. You can change it there for one job.\n')):
+            _label_above(i, 'wcs_' + key, label)
+            dd = _wide(i.addDropDownCommandInput('wcs_' + key, '', adsk.core.DropDownStyles.TextListDropDownStyle))
+            dd.tooltip = tip + ('Table Top Center: where the stack\'s bottom plate sits on the machine.\n'
+                                'Model Top Center: the model box point, center of the part\'s side that faces '
+                                'the spindle.\n'
+                                'Setups that already exist are not changed.')
         _label_above(i, 'notes', 'Notes')
         _wide(i.addStringValueInput('notes', '', ''))
         _label_above(i, 'delete', 'Delete this machine')
@@ -247,7 +244,9 @@ class MachineController(object):
             labels.insert(1, KEEP_MACHINE)
             cur = KEEP_MACHINE
         _fill(i.itemById('fusion_machine'), labels, cur)
-        _fill(i.itemById('wcs_op1'), [WCS_LABELS[k] for k in OP1_WCS], WCS_LABELS[machine_wcs(m)])
+        cfg = load_config()
+        for key, now, old in (('op1', qd.op1_wcs(m, cfg), OP1_WCS_OLD), ('op2', qd.later_wcs(m, cfg), OP2_WCS_OLD)):
+            _fill(i.itemById('wcs_' + key), [WCS_LABELS[k] for k in wcs_choices(now, old)], WCS_LABELS[now])
         i.itemById('notes').value = m.get('notes', '') if m else ''
         i.itemById('delete').value = False
         i.itemById('delete').isVisible = m is not None
@@ -276,11 +275,11 @@ class MachineController(object):
         plates = [p['urn'] for n, p in enumerate(self.plates) if i.itemById('plate_{}'.format(n)).value]
         rule = StockRule(i.itemById('xy').value, i.itemById('top').value,
                          i.itemById('bottom').value, i.itemById('round').value, i.itemById('clamp').value)
-        by_label = {WCS_LABELS[k]: k for k in OP1_WCS}
-        wcs = {'op1': by_label.get(_sel(i, 'wcs_op1'), WCS_STOCK_TOP)}
+        by_label = {lab: k for k, lab in WCS_LABELS.items()}
         saved = self.lib.save_machine(i.itemById('name').value, plates, rule,
                                       self._fusion_machine_url(), i.itemById('notes').value,
-                                      machine_id=m['id'] if m else None, wcs=wcs)
+                                      machine_id=m['id'] if m else None,
+                                      wcs={k: by_label.get(_sel(i, 'wcs_' + k)) for k in ('op1', 'op2')})
         self.lib.save()
         _ui().messageBox('Saved machine "{}" with {} plate(s).'.format(saved['name'], len(plates)),
                          'QuickStack')

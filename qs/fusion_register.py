@@ -1,7 +1,8 @@
 """Register command: add the active workholding design to the QuickStack library."""
 
-import json
+import copy
 import os
+import time
 import traceback
 
 import adsk.core
@@ -10,7 +11,7 @@ import adsk.fusion
 from . import names as nm
 from . import reach as RE
 from . import rig as R
-from .library import Library, LibraryError, DEFAULT_PATH
+from .library import Library, LibraryError, DEFAULT_PATH, atomic_write_json
 
 ADDIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Settings live outside the add-in folder, so reinstalling or replacing it doesn't wipe them.
@@ -37,11 +38,18 @@ _handlers = []  # Fusion drops event handlers that aren't referenced
 # ------------------------------------------------------------------ config
 
 _CONFIG_NOTES = set()
+_LAST_GOOD = {}            # the settings as last read or saved, for when the file is locked
 
 
 def load_config():
     from . import config_file
     cfg, note = config_file.load(CONFIG_PATH, _OLD_CONFIG)
+    if cfg.get(config_file.UNREADABLE):
+        cfg = dict(copy.deepcopy(_LAST_GOOD), **cfg)     # still marked: not to be saved over the file
+    else:
+        _LAST_GOOD.clear()
+        _LAST_GOOD.update(copy.deepcopy(cfg))
+    cfg = _with_shop(cfg)
     if note and note not in _CONFIG_NOTES:
         _CONFIG_NOTES.add(note)                      # tell the user once per session
         try:
@@ -51,10 +59,61 @@ def load_config():
     return cfg
 
 
+SHOP_COPY = 'shop-settings-copy.json'     # in CONFIG_DIR: the shop file as last read
+SHOP_EVERY = 10                           # seconds between looks at the shop file (it can be on a slow server)
+_SHOP = {}                                # {'path', 'at', 'shop', 'note'} from the last look
+
+
+def forget_shop():
+    """Read the shop file again next time."""
+    _SHOP.clear()
+
+
+def _with_shop(own):
+    """This computer's settings with the shop's on top, when Settings says where the shop file is."""
+    from . import config_file, shop
+    path = own.get(shop.KEY)
+    if not path:
+        return own
+    now = time.monotonic()
+    if _SHOP.get('path') != path or now - _SHOP['at'] > SHOP_EVERY:
+        got, note = shop.fetch(path, os.path.join(CONFIG_DIR, SHOP_COPY))
+        if got is not None and note is None:
+            shop.keep_copy(got, path, os.path.join(CONFIG_DIR, SHOP_COPY), atomic_write_json)
+        _SHOP.update(path=path, at=time.monotonic(), shop=got, note=note)
+        if note and note not in _CONFIG_NOTES:
+            _CONFIG_NOTES.add(note)
+            try:
+                adsk.core.Application.get().userInterface.messageBox(
+                    note + ('' if got is not None else '\n\nJobs are only saved if this computer has its own local '
+                                                       'jobs folder set.'), 'QuickStack')
+            except Exception:
+                pass
+    got = _SHOP['shop']
+    if got and got.get('local_jobs') and not own.get('local_jobs') and not own.get(config_file.UNREADABLE):
+        # From now on it's this computer's own setting too: no edit of the shop file can turn it off.
+        own = dict(own, local_jobs=True)
+        try:
+            _write_config(own)
+        except OSError:
+            pass
+    return shop.apply(own, got, _SHOP['note'])
+
+
+def _write_config(own):
+    atomic_write_json(CONFIG_PATH, own)
+    _LAST_GOOD.clear()
+    _LAST_GOOD.update(copy.deepcopy(own))
+
+
 def save_config(cfg):
-    os.makedirs(CONFIG_DIR, exist_ok=True)
-    with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
-        json.dump(cfg, f, indent=2)
+    """Whole file or nothing (a half-written one reads as damaged). Refuses settings that came from
+    a failed read: they would replace the real ones."""
+    from . import config_file
+    if cfg.get(config_file.UNREADABLE):
+        raise RuntimeError('The settings file could not be read, so it was not changed:\n' + CONFIG_PATH)
+    from . import shop
+    _write_config(shop.strip(cfg))                    # the shop's settings stay in the shop file
 
 
 def library_path():
@@ -83,7 +142,11 @@ def open_library():
                 pass
         lib.after_save.append(fusion_hublib.queue_upload)
         return lib
-    return Library(cfg.get('library_path') or DEFAULT_PATH)
+    lib = Library(cfg.get('library_path') or DEFAULT_PATH)
+    from . import config_file
+    if cfg.get(config_file.UNREADABLE):          # maybe not the shop's library: don't write to it
+        lib.read_only = 'QuickStack\'s settings file can\'t be read right now. Try again in a moment.'
+    return lib
 
 
 # ------------------------------------------------------------------ reading the design

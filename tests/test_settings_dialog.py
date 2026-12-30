@@ -205,7 +205,7 @@ class MillingButtons(FusionStandIn):
         ui.commandDefinitions.itemById.side_effect = lambda i: None
         ui.commandDefinitions.addButtonDefinition.side_effect = \
             lambda i, name, *_: made.setdefault(i, name) and mock.MagicMock()
-        for m in ('job', 'softjaw', 'help', 'rig', 'register', 'machines', 'manage', 'settings'):
+        for m in ('job', 'softjaw', 'post', 'help', 'rig', 'register', 'machines', 'manage', 'settings'):
             self.load('fusion_' + m).start(mock.MagicMock(), '')
         self.assertEqual(made, dict(D.MILLING_JOB + D.MILLING_SET_UP))
 

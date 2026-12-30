@@ -5,7 +5,7 @@ A plain JSON file (no Fusion dependency) that can live on a shared drive.
   workholding  {urn: {urn, name, kind, joint_origins, jaw_interface?, jaw_counts?,
                       notes, updated}}
   machines     {id: {id, name, plates: [urn, ...], stock: StockRule dict,
-                     fusion_machine: str, notes, wcs?: {'op1': 'stock_top'|'pallet'|'stock_bottom'}}}
+                     fusion_machine: str, notes, wcs?: {'op1': ..., 'op2': ...} (where new setups start)}}
   stacks       {id: {id, name, machine, adapter: {urn, position, rotation} | None,
                      plate: {urn, position, pattern, rotation} | None,
                      fixture: urn, mount: joint origin name (fixtures only),
@@ -21,12 +21,14 @@ import json
 import os
 import re
 import tempfile
+import time
 
 from . import names as nm
 from . import reach as RE
 from .orient import StockRule
 
 SCHEMA = 1
+READ_TRIES, READ_WAIT = 5, 0.2
 DEFAULT_PATH = os.path.join(os.path.expanduser('~'), 'Documents', 'QuickStack', 'library.json')
 
 
@@ -61,22 +63,56 @@ def merge_tables(base, ours, theirs):
     return merged, clashes
 
 
-# Where new setups put their WCS. OP 1's is Settings > Defaults, or the machine's own choice; OP 2's is
-# picked per job in Orient. 'Top' is the side toward the spindle in that op, 'bottom' the side on the jaws.
+def first_join_base(ours, theirs):
+    """The merge base for a computer joining a shared library for the first time. There's no record of
+    what this computer changed, so an entry both have counts as unchanged here (theirs is kept: this
+    computer's may be an old copy) and only entries they don't have are added. Returns
+    (base, ['table/key' both have but that differ])."""
+    base, differ = {}, []
+    for t in TABLES:
+        o, th = ours.get(t, {}), theirs.get(t, {})
+        base[t] = {k: v for k, v in o.items() if k in th}
+        differ += ['{}/{}'.format(t, k) for k in sorted(base[t]) if o[k] != th[k]]
+    return base, differ
+
+
+# What decides where a stack's pieces go. Not its name, notes or machine.
+_LAYOUT_KEYS = ('fixture', 'mount', 'adapter', 'plate', 'plate2', 'riser', 'jaws', 'offsets')
+
+
+def stack_signature(stack, holder=None):
+    """Text that changes when an edit to the stack (or how its vise moves) changes where its pieces
+    go. Saved with a job, so running Orient again sees that the stack was edited. holder: the
+    library entry of the stack's vise / fixture."""
+    def clean(v):
+        if isinstance(v, dict):                      # unset, empty and zero are the same thing
+            return {k: clean(x) for k, x in v.items() if clean(x) not in (None, '', False, 0, {})}
+        return round(float(v), 6) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
+    out = clean({k: (stack or {}).get(k) for k in _LAYOUT_KEYS})
+    out['centering'] = bool((holder or {}).get('centering', True))
+    out['carriage'] = (holder or {}).get('carriage') or None
+    return json.dumps(out, sort_keys=True)
+
+
+# Where new setups put their WCS: set on each Machine, one choice for OP 1 and one OP 2 starts at (each
+# later op can be changed per job in Orient). Two to pick from: the machine's table or the part's box.
+# 'Top' is always the side toward the spindle in that op, 'bottom' the side down on the jaws.
 WCS_MODEL_TOP = 'model_top'        # the part's box, top center
 WCS_STOCK_TOP = 'stock_top'        # stock box, top center
 WCS_PALLET = 'pallet'              # where the stack sits on the machine: the plate's FM_PlateMount
 WCS_STOCK_BOTTOM = 'stock_bottom'  # stock box, bottom center
-WCS_MODEL_BOTTOM = 'model_bottom'  # OP 2: the part's side down on the jaws, center
+WCS_MODEL_BOTTOM = 'model_bottom'  # OP 2, 0.41 to 0.44.0: the part's side down on the jaws, center
 WCS_LABELS = {WCS_MODEL_TOP: 'Model Top Center',
               WCS_STOCK_TOP: 'Stock Top Center',
-              WCS_PALLET: 'Pallet Top Center',
+              WCS_PALLET: 'Table Top Center',
               WCS_STOCK_BOTTOM: 'Stock Bottom Center',
               WCS_MODEL_BOTTOM: 'Model Bottom Center'}
-OP1_WCS = (WCS_STOCK_TOP, WCS_STOCK_BOTTOM, WCS_MODEL_TOP, WCS_PALLET)
-OP2_WCS = (WCS_PALLET, WCS_MODEL_TOP, WCS_MODEL_BOTTOM)
+WCS_CHOICES = (WCS_PALLET, WCS_MODEL_TOP)
+# No longer offered, but a job or machine that has one keeps it until someone picks another.
+OP1_WCS_OLD = (WCS_STOCK_TOP, WCS_STOCK_BOTTOM)
+OP2_WCS_OLD = (WCS_MODEL_BOTTOM,)
+OP1_WCS_DEFAULT = WCS_MODEL_TOP
 OP2_WCS_DEFAULT = WCS_PALLET
-WCS_SETUPS = ('op1',)
 
 # Work offsets (Fusion's setup 'WCS Offset', job_workOffset): 1 = G54 ... 6 = G59.
 WORK_OFFSETS = tuple((n, 'G{}'.format(53 + n)) for n in range(1, 7))
@@ -99,20 +135,26 @@ def offset_label(n):
 
 
 def clean_wcs(wcs):
-    """A machine's {'op1': choice}. Unknown or missing is Stock Top Center (machines saved by 0.40
-    with 'part' included); the old per-machine 'op2' is dropped, OP 2 is chosen per job now."""
+    """A machine's WCS defaults {'op1': choice, 'op2': choice}; None where it has none yet."""
     wcs = wcs if isinstance(wcs, dict) else {}
-    return {'op1': wcs.get('op1') if wcs.get('op1') in OP1_WCS else WCS_STOCK_TOP}
+    ok = {'op1': WCS_CHOICES + OP1_WCS_OLD, 'op2': WCS_CHOICES + OP2_WCS_OLD}
+    return {k: wcs.get(k) if wcs.get(k) in ok[k] else None for k in ok}
 
 
-def machine_wcs(machine, setup_key='op1'):
-    """The OP 1 WCS choice a machine sets (Stock Top Center if none)."""
-    return clean_wcs((machine or {}).get('wcs'))['op1'] if setup_key == 'op1' else None
+def machine_wcs(machine, key='op1'):
+    """The WCS set on this machine for 'op1' or 'op2', or None."""
+    return clean_wcs((machine or {}).get('wcs'))[key]
+
+
+def wcs_choices(current, old):
+    """What a WCS list offers: Table Top Center and Model Top Center. `current` stays in the list if
+    it's one of the `old` choices, so a WCS never changes without being told to."""
+    return WCS_CHOICES + ((current,) if current in old else ())
 
 
 def op2_wcs(choice):
-    """A job's OP 2 WCS choice, Pallet Top Center when unset or unknown."""
-    return choice if choice in OP2_WCS else OP2_WCS_DEFAULT
+    """A job's WCS choice for OP 2 (or later), Table Top Center when unset or unknown."""
+    return choice if choice in WCS_CHOICES + OP2_WCS_OLD else OP2_WCS_DEFAULT
 
 
 def _now():
@@ -175,11 +217,8 @@ class Library(object):
         self.merged_clashes = []
         # Someone else (another computer on a shared drive) may have saved since we loaded:
         # merge their changes in instead of writing over them.
-        try:
-            with open(self.path, 'r', encoding='utf-8') as f:
-                now = json.load(f)
-        except (OSError, ValueError):
-            now = None
+        # If it can't be read it isn't written either: that would drop the others' changes.
+        now = self._read_now()
         base = getattr(self, '_base', None)
         if now is not None and base is not None:
             theirs = {t: now.get(t, {}) for t in TABLES}
@@ -192,6 +231,25 @@ class Library(object):
         self._base = copy.deepcopy(self._tables())
         for fn in self.after_save:
             fn(self.path)
+
+    def _read_now(self):
+        """The library file as it is on disk, or None when there isn't one. LibraryError when it's
+        there but can't be read (a sync program may hold it for a moment, so it's tried a few times)."""
+        for n in range(READ_TRIES):
+            try:
+                with open(self.path, 'r', encoding='utf-8') as f:
+                    now = json.load(f)
+                if not isinstance(now, dict):
+                    raise ValueError('not a library')
+                return now
+            except FileNotFoundError:
+                return None
+            except (OSError, ValueError) as ex:
+                if n == READ_TRIES - 1:
+                    raise LibraryError('Not saved: the library file can\'t be read right now, and saving over it '
+                                       'could lose someone else\'s changes. Try again in a moment.\n{}\n({})'.format(
+                                           self.path, ex))
+                time.sleep(READ_WAIT)
 
     def _unique_id(self, table, name, current=None):
         base = slug(name)

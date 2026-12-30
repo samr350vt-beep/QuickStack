@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 from qs import names as nm
-from qs.library import Library
+from qs.library import Library, stack_signature
 
 
 class _Module(types.ModuleType):
@@ -292,7 +292,9 @@ class OldStackStays(StandIn):
             fail = RuntimeError('did not stay put')
             calls = self.stacks('"Vise" isn\'t saved.', reposition_stack=fail, shift_stack=fail, pieces_match=True)
             note = self.later_op({'extra_stacks': {'op2': 's1'}, 'held_frames': {'op2': far},
-                                  'extra_widths': {'op2': width}})
+                                  'extra_widths': {'op2': width},
+                                  'extra_sigs': {'op2': stack_signature(VISE_STACK, library().item(
+                                      VISE_STACK['fixture']))}})
             self.assertIn(tried, calls)
             self.assertEqual(calls[-1], 'stack_problem')
             self.assertNotIn('left in place', note)

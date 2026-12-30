@@ -873,6 +873,10 @@ class _Controller(object):
         except Exception as ex:
             notes.append('OP2 Softjaws setup not made: {}'.format(ex))
         try:
+            notes += fusion_setup.name_programs(self.design, 'softjaw')
+        except Exception as ex:
+            notes.append('Program number not filled in: {}'.format(ex))
+        try:
             from .fusion_job import _save
             try:
                 from .fusion_job import _hide_rigging
@@ -880,7 +884,9 @@ class _Controller(object):
             except Exception:
                 pass
             trail.step('soft jaws: saving')
-            _save(self.design, 'QuickStack: soft jaws')
+            where = _save(self.design, 'QuickStack: soft jaws')
+            if 'NOT SAVED' in where or 'refused' in where:
+                notes.append(where.strip())
         except Exception as ex:
             notes.append('The job was NOT saved: {}. Save it yourself.'.format(ex))
         trail.step('soft jaws: done')

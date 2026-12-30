@@ -19,10 +19,15 @@ have to act on also gets a row in Problems.
 
 ## Layout
 - `qs/*.py` without a `fusion_` prefix (names, rig, xform, library, orient, ops, plan, prep, softjaw,
-  newfrom, config_file, defaults, trail, reach): pure Python, no `adsk`. Put the logic here so it can be unit tested.
+  newfrom, config_file, defaults, trail, reach, workorder, shop): pure Python, no `adsk`. Put the logic here so it can be unit tested.
 - `qs/fusion_*.py`: the commands and dialogs (Fusion API). Not covered by the unit tests, so keep
-  them thin and check them in Fusion.
+  them thin and check them in Fusion. (tests/test_fusion_side.py runs a few of their decisions,
+  where jobs are saved and which stacks are kept, against a stand-in for `adsk`.)
 - `fusion_api.py`: what other add-ins may call (`stacks`, `new_job`). Don't rename or take away anything there.
+- Never treat "no local folder" as "the cloud is fine": ask `fusion_job.where_to_save`.
+- `fusion_register.load_config` gives this computer's settings with the shop file's on top (`shop.py`);
+  `save_config` takes the shop's out again. Never write config.json any other way. A setting the shop
+  should share goes in `shop.DEFAULT_KEYS` (never a folder path).
 - `names.py` owns every FM_ name and `validate()`; `rig.py` turns Rig picks into frames;
   `xform.py` (`layout`, `layout_stack`) places a stack; `library.py` is library.json.
   `reach.py` turns a vise's clamping range (entered for one jaw, `range_jaw`) into each jaw's own.
@@ -135,6 +140,10 @@ version; `origin` is the user's fork.
   them 'OP 1' / 'OP 2' since 0.41, older jobs have 'Op 1' / 'Op 2'.
 - Startup log: `$TMPDIR/QuickStack_startup.log`. Step log for New Job / Orient (last step before a
   failure or crash): `$TMPDIR/QuickStack_orient.log`.
+
+- Posting (`fusion_post.py`): Fusion leaves out-of-date and empty operations out of a program without
+  saying so (`NCProgramPostProcessOptions` default), so check them first (`not_ready`). An NC program can
+  also send a copy to the hub (`nc_program_postToFusionTeam`): always set it False and read it back.
 
 ## Checking in Fusion (Fusion MCP)
 - Use read-only scripts to inspect files (`readOnly: true`); don't save documents unless asked.

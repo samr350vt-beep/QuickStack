@@ -16,7 +16,7 @@ import adsk.cam
 import adsk.fusion
 
 from . import trail
-from . import newfrom as NF
+from . import newfrom as NF, workorder
 
 ATTR = 'QuickStack'
 BROWSE = 'Pick a job file on this computer (.f3d)...'
@@ -94,9 +94,12 @@ def _saved_jobs():
         folder = local_jobs()
         if not folder or not os.path.isdir(folder):
             return []
-        files = [os.path.join(folder, f) for f in os.listdir(folder) if f.lower().endswith('.f3d')]
-        files.sort(key=os.path.getmtime, reverse=True)
-        return [('Saved: ' + os.path.splitext(os.path.basename(f))[0], f) for f in files[:40]]
+        out = []
+        for f in workorder.saved_jobs(folder):
+            wo = os.path.relpath(os.path.dirname(f), folder)       # the work order folder it's in
+            name = os.path.splitext(os.path.basename(f))[0]
+            out.append(('Saved: ' + (name if wo == '.' else '{} / {}'.format(wo, name)), f))
+        return out
     except Exception:
         return []
 
@@ -207,8 +210,14 @@ def created(args):
             pf.listItems.add(lab, k == 0)
         if not files:
             pf.listItems.add('(no designs in the open Data Panel folder)', True)
-        nm_in = i.addStringValueInput('job_name', 'Name', '')
-        nm_in.tooltip = 'Name of the new job. Leave blank to use the new part\'s file name.'
+        nm_in = i.addStringValueInput('job_name', 'Part name', '')
+        nm_in.tooltip = ('Used for the new job\'s file name, and with OP1, OP2 ... as each setup\'s program comment. '
+                         'Leave it blank to use the new part\'s file name.')
+        from .fusion_job import add_work_order, typed_work_order, WorkOrderTyped
+        if add_work_order(i):
+            hv = WorkOrderTyped()
+            cmd.validateInputs.add(hv)
+            _handlers.append(hv)
         od = i.addDropDownCommandInput('orient', 'Orient', dd)
         od.listItems.add(NF.KEEP_ORIENTATION, True)
         od.listItems.add(NF.REPICK_ORIENTATION, False)
@@ -292,7 +301,7 @@ def created(args):
                 _build(doc,
                        inp.itemById('job_name').value.strip(),
                        inp.itemById('orient').selectedItem.name == NF.KEEP_ORIENTATION,
-                       part_doc, part_path, panel_file)
+                       part_doc, part_path, panel_file, typed_work_order(inp))
 
         h = Execute()
         cmd.execute.add(h)
@@ -330,7 +339,8 @@ def _open_job_file(path=None):
     return doc
 
 
-def _build(parent_doc, job_name, keep_orientation, part_doc=None, part_path=None, panel_file=None):
+def _build(parent_doc, job_name, keep_orientation, part_doc=None, part_path=None, panel_file=None,
+           work_order=None):
     ui = _ui()
     try:
         trail.step('New From Job: Build')
@@ -382,12 +392,14 @@ def _build(parent_doc, job_name, keep_orientation, part_doc=None, part_path=None
         trail.step('New From Job: parent {}, {} setups captured'.format(parent_name, len(repick)))
         from .fusion_job import _new_job, SRC_FILE, SRC_OPEN, SRC_PANEL
         if panel_file is not None:
-            _new_job(SRC_PANEL, panel_file, templates=choices or None, seed=seed, job_name=job_name or None)
+            _new_job(SRC_PANEL, panel_file, templates=choices or None, seed=seed, job_name=job_name or None,
+                     work_order=work_order)
         elif part_doc is not None:
             part_doc.activate()                  # New Job copies the active design's bodies; never closed
-            _new_job(SRC_OPEN, None, templates=choices or None, seed=seed, job_name=job_name or None)
+            _new_job(SRC_OPEN, None, templates=choices or None, seed=seed, job_name=job_name or None,
+                     work_order=work_order)
         else:
             _new_job(SRC_FILE, None, templates=choices or None, seed=seed, job_name=job_name or None,
-                     part_path=part_path)
+                     part_path=part_path, work_order=work_order)
     except Exception:
         ui.messageBox('New From Job failed:\n' + traceback.format_exc(), 'QuickStack')

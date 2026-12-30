@@ -15,6 +15,7 @@ from .fusion_setup import _set_choice, _current, _unquote
 
 ATTR = 'QuickStack'
 ROLE_ATTR = 'prep_role'
+PREP_ROLES = (P.ROLE_FLATS, P.ROLE_DOVETAIL, P.ROLE_CHAMFER)      # the ones that get edges picked
 
 
 def _param(op, name):
@@ -80,7 +81,7 @@ def _apply_template(setup, path, notes, url=None):
         inp.camTemplate = tpl
         return _tag(setup.createFromCAMTemplate2(inp))
     if not path:
-        notes.append('No dovetail prep template set: Settings > Prep template.')
+        notes.append('No dovetail prep template picked. Pick one in Orient Part (Template, under Prep) and Build again.')
         return []
     if not os.path.exists(path):
         notes.append('Prep template not found: {}'.format(path))
@@ -195,7 +196,8 @@ def _chains(op, edges, notes, label):
             pass
 
 
-def fill_prep(cam, setup, stock_occ, dv, template_path, generate, stock_kept=False, template_url=None):
+def fill_prep(cam, setup, stock_occ, dv, template_path, generate, stock_kept=False, template_url=None,
+              no_template=False):
     """Apply/refresh the prep template on `setup`. Returns notes (empty when all good).
 
     On a re-run (operations already there) the edge picks are only redone when the stock body
@@ -208,8 +210,11 @@ def fill_prep(cam, setup, stock_occ, dv, template_path, generate, stock_kept=Fal
     ops = [op for op in _ops(setup) if _role(op)]
     existing = bool(ops)
     others = 0 if existing else setup.allOperations.count      # made by hand, or New From Job's parent's
-    if not ops:
+    if not ops and not no_template:                  # no_template: (none) was picked for this job
         ops = _apply_template(setup, template_path, notes, template_url)
+        if ops and not any(_role(op) in PREP_ROLES for op in ops):
+            notes.append('This template has no 2D contour or chamfer operations, so no dovetail edges were picked. '
+                         'Is it the right one for Prep?')
     if not ops:
         return notes
     rechain = not (existing and stock_kept)

@@ -209,7 +209,15 @@ def icon_softjaws(d):
                   width=int(2 * u))
 
 
-ICONS = {'softjaws': icon_softjaws, 'help': icon_help, 'rig': icon_rig, 'register': icon_register, 'machine': icon_machine, 'stack': icon_stack,
+def icon_post(d):
+    # A program page going into a folder.
+    rect(d, 14, 4, 42, 34, WHITE)
+    for y in (11, 17, 23):
+        d.rectangle([19 * u, y * u, 37 * u, (y + 2.5) * u], fill=BLUE)
+    poly(d, [(4, 26), (22, 26), (27, 32), (60, 32), (60, 58), (4, 58)], GOLD)
+
+
+ICONS = {'post': icon_post, 'softjaws': icon_softjaws, 'help': icon_help, 'rig': icon_rig, 'register': icon_register, 'machine': icon_machine, 'stack': icon_stack,
          'newjob': icon_newjob, 'orient': icon_orient, 'adjuststock': icon_adjuststock, 'library': icon_library,
          'newfrom': icon_newfrom, 'settings': icon_settings, 'turn_l': icon_turn_l, 'turn_r': icon_turn_r, 'flip': icon_flip}
 

@@ -55,8 +55,8 @@ def api_names(folder):
 
 
 def own_names(trees):
-    """Names QuickStack defines itself: functions, classes, variables, and what it sets on self or
-    on its own functions and classes."""
+    """Names QuickStack defines itself: functions, classes, variables, and what it sets on self (also
+    with self.__dict__.setdefault('x', ...)) or on its own functions and classes."""
     names = set()
     for tree in trees:
         ours = {'self'} | {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
@@ -68,6 +68,9 @@ def own_names(trees):
             elif isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and \
                     isinstance(n.value, ast.Name) and n.value.id in ours:
                 names.add(n.attr)                            # not self.cmd.x: that's Fusion's
+            elif isinstance(n, ast.Call) and ast.unparse(n.func) == 'self.__dict__.setdefault' and \
+                    n.args and isinstance(n.args[0], ast.Constant):
+                names.add(n.args[0].value)
     return names
 
 
@@ -141,6 +144,11 @@ class ApiNames(unittest.TestCase):
     def test_names_set_on_our_own_things_are_ours(self):
         tree = ast.parse('def run():\n    pass\nrun.qs_mark = 1\ncmd.qs_typo = 1\nself.qs_mine = 1\n')
         self.assertEqual(own_names([tree]), {'run', 'qs_mark', 'qs_mine'})
+
+    def test_names_put_in_our_own_dict_are_ours(self):
+        tree = ast.parse("self.__dict__.setdefault('qs_mine', {})[1] = 2\nself.__dict__.get('qs_read')\n"
+                         "self.cmd.__dict__.setdefault('qs_typo', {})\n")
+        self.assertEqual(own_names([tree]), {'qs_mine'})
 
 
 if __name__ == '__main__':

@@ -198,11 +198,14 @@ class EveryOp(FusionStandIn):
         fj, c = self.controller(nm.GRIP_FLAT)
         for built, only_moved, saved, waits in ((True, True, True, True), (False, True, True, False),
                                                 (True, False, True, False), (True, True, False, False)):
-            c.built = built
+            c.built, c.qs_cfg = built, {}
             with mock.patch.object(fj, 'is_saved', return_value=saved), \
                     mock.patch.object(fj, '_save', return_value='Saved.') as save:
                 got = c._save_so_far(mock.MagicMock(), 'note', only_moved)
             self.assertEqual((save.called, got == fj.NOT_SAVED_YET), (not waits, waits), (built, only_moved, saved))
+        with mock.patch.object(fj.ready, 'on', return_value=True), mock.patch.object(fj, '_save') as save:
+            self.assertEqual(c._save_so_far(mock.MagicMock(), 'note', False), fj.NOT_SAVED_YET)
+        save.assert_not_called()                        # ready-made stacks: one save, at the end
 
     def test_a_build_saves_once_for_every_stack_before_the_setups(self):
         """Not after each stack, and never after a stack that failed: Undo has to get the job back."""
@@ -216,6 +219,19 @@ class EveryOp(FusionStandIn):
         self.assertIn('NOT_SAVED_YET', src[failed:failed + 200])
         self.assertLess(src.index('extra_note += self._link_parameters('), at)
         self.assertLess(at, src.index('fusion_setup.build_setups('))
+
+    def test_soft_jaws_leaves_the_stack_on_its_joints(self):
+        """Taking it off and hanging it up again was half the time. Where the jaws can't be cut, it does come off
+        before its parameters go."""
+        with open(self.load('fusion_softjaw').__file__, encoding='utf-8') as f:
+            src = f.read()
+        self.assertEqual(src.count('fusion_move.unlink('), 1)
+        self.assertIn("fusion_move.unlink(self.design, ('op2',), keep=True)", src)
+        lines = [q.strip() for q in src.splitlines()]
+        gone = [k for k, q in enumerate(lines) if q == "fusion_move.forget(self.design, 'op2')"]
+        self.assertEqual(len(gone), 3)
+        for k in gone:
+            self.assertEqual(lines[k - 1], "fusion_move.release(self.design, 'op2')")
 
     def test_adjust_position_has_no_z_on_a_dovetail_fixture(self):
         for grip, shown in ((nm.GRIP_FLAT, True), (nm.GRIP_FIXTURE, False)):

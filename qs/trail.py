@@ -9,6 +9,18 @@ PATH = os.path.join(os.environ.get('TEMP') or os.environ.get('TMPDIR') or os.pat
 
 
 KEEP_UNTIL = [None]
+BUILT = 'OK: done'              # Build Job's last step
+
+
+def _keep_build():
+    """A finished Build's log stays, as QuickStack_last_build.log, when the next command starts a new one."""
+    try:
+        with open(PATH, encoding='utf-8') as f:
+            if BUILT not in f.read():
+                return
+        os.replace(PATH, os.path.join(os.path.dirname(PATH), 'QuickStack_last_build.log'))
+    except (OSError, ValueError):
+        pass
 
 
 def keep(minutes=30):
@@ -21,6 +33,8 @@ def start(title):
     mode = 'w'
     if KEEP_UNTIL[0] is not None and datetime.datetime.now() < KEEP_UNTIL[0]:
         mode = 'a'
+    if mode == 'w':
+        _keep_build()
     try:
         from . import __version__
         title = '{}  (QuickStack {})'.format(title, __version__)

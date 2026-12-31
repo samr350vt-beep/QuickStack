@@ -341,12 +341,17 @@ def clear_api_error(cam=None):
             pass
 
 
-def _find_or_create(cam, name, models, notes):
+def _find_or_create(cam, name, models, notes, machine=None):
     setup = find_setup(cam, name)
     if setup is None:
         inp = _setup_input(cam)
         inp.models = models
         inp.name = name
+        if machine is not None:
+            try:
+                inp.machine = machine                  # quicker than on a finished setup; _assign_machine checks it
+            except Exception:
+                clear_api_error(cam)
         try:
             return cam.setups.add(inp), True
         except Exception as ex:
@@ -1246,7 +1251,7 @@ def build_setups(app, part, stock, fixtures, dovetail, machine_url='', prep_fixt
         notes = []
         had_op1 = find_setup(cam, OP1_NAME) is not None
         trail.step('setups: Prep model')
-        prep, created = _find_or_create(cam, PREP_NAME, stock_bodies, notes)
+        prep, created = _find_or_create(cam, PREP_NAME, stock_bodies, notes, prep_machine)
         prep_new = created
         if prep_new:
             trail.step('setups: Prep stock and WCS')
@@ -1283,7 +1288,7 @@ def build_setups(app, part, stock, fixtures, dovetail, machine_url='', prep_fixt
     # OP 1: part in the stack.
     notes = []
     trail.step('setups: OP 1 model')
-    op1, op1_new = _find_or_create(cam, OP1_NAME, part_bodies, notes)
+    op1, op1_new = _find_or_create(cam, OP1_NAME, part_bodies, notes, machine)
     if op1_new:
         _put_before(op1, later_names + [SOFTJAW_SETUP_NAME], cam, notes)
     trail.step('setups: OP 1 stock')
@@ -1319,7 +1324,8 @@ def build_setups(app, part, stock, fixtures, dovetail, machine_url='', prep_fixt
         name, key = op['name'], op['key']
         notes = []
         trail.step('setups: {} model'.format(name))
-        setup, new = _find_or_create(cam, name, part_bodies, notes)
+        op_machine = _mach(op['machine_url']) if op['machine_url'] else machine
+        setup, new = _find_or_create(cam, name, part_bodies, notes, op_machine)
         if new:
             # Right after the op before: its stock is "from preceding setup", so nothing else may
             # sit between.
@@ -1355,7 +1361,7 @@ def build_setups(app, part, stock, fixtures, dovetail, machine_url='', prep_fixt
                     notes.append('Run Soft Jaws again: the jaws are back to blanks.')
                 queue_fixtures(name, key)
         trail.step('setups: {} machine'.format(name))
-        _assign_machine(setup, _mach(op['machine_url']) if op['machine_url'] else machine, notes)
+        _assign_machine(setup, op_machine, notes)
         if new:
             _job_template(cam, setup, key, notes)
         else:

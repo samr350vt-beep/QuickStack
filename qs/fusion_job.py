@@ -17,7 +17,7 @@ from . import orient as om
 from . import dovetail as dt
 from . import names as nm
 from . import jaw_choice as jc
-from . import moves
+from . import moves, ready
 from .library import (Library, is_job_stack, stack_signature, with_shift, saved_shift, only_shifted, op2_wcs, WCS_CHOICES,
                       WCS_LABELS, OP2_OFFSETS, op2_offset, WORK_OFFSETS, op1_offset, offset_label)
 from . import defaults as qd
@@ -2286,9 +2286,10 @@ class OrientController(object):
 
     def _save_so_far(self, design, note, only_moved):
         """Save partway through a Build, unless this job was already built and only pieces it already had were
-        moved: that's quick to do again, and the save at the end covers it. Returns what to tell the user."""
-        if self.built and only_moved and is_saved(design):
-            trail.step('OK: not saving yet, only moved pieces')
+        moved, or ready-made stack files are on: that's quick to do again, and the save at the end covers it.
+        Returns what to tell the user."""
+        if (self.built and only_moved and is_saved(design)) or ready.on(self.qs_cfg):
+            trail.step('OK: not saving yet, the save at the end covers it')
             return NOT_SAVED_YET
         where = _save(design, note)
         trail.step('OK: save finished')              # so the log shows how long it took
@@ -2948,16 +2949,19 @@ class OrientController(object):
                     named.append('⚠ Workholding not written in the setup notes: {}'.format(ex))
                 if named:
                     setup_note += '\n\n' + '\n'.join(named)
-                trail.step('OK: hiding rigging, saving')
+                trail.step('OK: hiding rigging')
                 _hide_rigging(design)
+                trail.step('OK: showing the first op')
                 if qd.show_first_op(self.qs_cfg):
                     first = fusion_stack.show_first(design, new_stacks)
                     if first:
                         fusion_setup.activate_op(first)
+                trail.step('OK: centering the view')
+                _center_view(design)                   # before the save: the redraw after one is slow
+                trail.step('OK: saving')
                 where = _save(design, 'QuickStack: setups')
                 trail.step('OK: save finished')
-                _center_view(design)
-                trail.step('OK: done')
+                trail.step(trail.BUILT)
             except Exception as ex:
                 try:
                     from . import fusion_setup

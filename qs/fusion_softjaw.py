@@ -532,6 +532,7 @@ def _cut_jaw(tbm, jaw_proxy, cutters, cusps=(), fillet_r=0.0, bone_r=0.1, notes=
             owner.startEdit()
             # updateBody wants the base feature's SOURCE body: per the API docs, those are what the
             # feature's `bodies` returns while it is in edit mode (sourceBodies came back empty).
+            trail.step('soft jaws: {} open to edit'.format(name))
             src = None
             cands = []
             for coll in ('bodies', 'sourceBodies'):
@@ -547,6 +548,7 @@ def _cut_jaw(tbm, jaw_proxy, cutters, cusps=(), fillet_r=0.0, bone_r=0.1, notes=
                 raise RuntimeError('no matching source body ({} in the feature)'.format(len(cands)))
             if owner.updateBody(src, result) is False:
                 raise RuntimeError('Fusion refused the updated body')
+            trail.step('soft jaws: {} swapped, closing the edit'.format(name))
             owner.finishEdit()
             swapped = True
             trail.step('soft jaws: {} cut in its own base feature'.format(name))
@@ -842,7 +844,7 @@ class _Controller(object):
         # pointing at deleted jaws, which Fusion can't recover from.
         moved, failed = None, False
         from . import fusion_move
-        fusion_move.unlink(self.design, ('op2',))
+        fusion_move.unlink(self.design, ('op2',), keep=True)      # still on its joints: moved by their numbers
         if fusion_stack.jaws_are_copies(self.design, 'op2'):
             try:
                 moved = fusion_stack.reposition_stack(self.design, self.lib, self.stack, opening, depth,
@@ -856,6 +858,7 @@ class _Controller(object):
             # It has to be built again: check its fixtures BEFORE the old stack is taken out.
             problem = fusion_stack.stack_problem(self.lib, self.stack)
             if problem:
+                fusion_move.release(self.design, 'op2')
                 fusion_move.forget(self.design, 'op2')
                 _ui().messageBox('The soft jaws were not cut: the OP 2 stack "{}" has to be placed again, and it '
                                  'can\'t be right now. The old one was not taken out.\n\n{}{}'.format(
@@ -893,6 +896,7 @@ class _Controller(object):
                     if not SJ.is_uncut(b.name):
                         jaws.add(b)
         if jaws.count == 0:
+            fusion_move.release(self.design, 'op2')
             fusion_move.forget(self.design, 'op2')
             _ui().messageBox('No soft jaws found in the OP 2 stack.', 'QuickStack Soft Jaws')
             return
@@ -903,6 +907,7 @@ class _Controller(object):
                 by_occ[occ.fullPathName] = occ.component.entityToken
         if len(set(by_occ.values())) < len(by_occ):
             # Both jaws share one component: cutting one would cut (or overwrite) the other.
+            fusion_move.release(self.design, 'op2')
             fusion_move.forget(self.design, 'op2')
             _ui().messageBox('Both soft jaws are the same component here, so they can\'t be cut separately. '
                              'Run Build Job again (the jaws are then brought in as separate copies), then '

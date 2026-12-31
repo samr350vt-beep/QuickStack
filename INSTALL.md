@@ -11,7 +11,7 @@
 3. A **QUICKSTACK** tab appears in the Design and Manufacture workspaces.
 
 Updating later: unzip over the folder, then click **Reload** in the **Set up** group on the QUICKSTACK tab.
-No Reload button (older than 0.58.3)? Use Stop and Run in Scripts and Add-Ins that one time.
+No Reload button (older than 0.58.4)? Use Stop and Run in Scripts and Add-Ins that one time.
 
 Don't install it in `Documents/QuickStack`: that folder holds your library, settings and offline
 fixtures, and replacing the add-in folder would take them with it (QuickStack warns if it finds

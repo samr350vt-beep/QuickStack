@@ -113,6 +113,18 @@ class SettingsDialog(FusionStandIn):
     def open_note(self, folder):
         return self.open({'local_jobs': True, 'local_folder': folder}).inputs.itemById('local_note').text
 
+    def test_ready_made_stacks(self):
+        ctl = self.open({})
+        box = ctl.inputs.itemById('ready_stacks')
+        self.assertFalse(box.value)                                            # nobody gets it without asking
+        box.value = True
+        ctl.changed(box)
+        ctl.execute()
+        self.assertIn('NO FOLDER', self.boxes[-1])
+        ctl = self.open({'ready_stacks': True, 'ready_stacks_folder_id': 'f'})
+        ctl.execute()
+        self.assertNotIn('eady-made', self.boxes[-1])
+
     def test_daily_backup(self):
         fb = self.load('fusion_backup')
         queued = self.put(mock.patch.object(fb, 'queue'))

@@ -51,6 +51,11 @@ def show(inp, path, box):
         inp.isVisible = False
 
 
+def _size_of(occ):
+    """A piece's box. Not boundingBox: after a piece is moved or cut it can be empty, or say where the piece was."""
+    return occ.preciseBoundingBox
+
+
 def _box(design):
     """Min and max corners of everything visible in the root (world space), or None."""
     root = design.rootComponent
@@ -59,7 +64,7 @@ def _box(design):
     for occ in root.occurrences:
         try:
             if occ.isLightBulbOn:
-                boxes.append(occ.boundingBox)
+                boxes.append(_size_of(occ))
         except Exception:
             pass
     for b in root.bRepBodies:

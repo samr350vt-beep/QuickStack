@@ -128,6 +128,7 @@ def _safe_build(where):
         return
     _start_save_guard()
     _start_backup()
+    _start_ready()
     _check_install_folder()
     _say_reloaded()
 
@@ -154,6 +155,14 @@ def _start_backup():
         fusion_backup.start()
     except Exception:
         _log('library backup failed to start:\n' + traceback.format_exc())
+
+
+def _start_ready():
+    try:
+        from qs import fusion_ready
+        fusion_ready.start()
+    except Exception:
+        _log('ready-made stacks failed to start:\n' + traceback.format_exc())
 
 
 def _start_save_guard():
@@ -221,6 +230,11 @@ def stop(context):
     try:
         from qs import fusion_backup
         fusion_backup.stop()
+    except Exception:
+        pass
+    try:
+        from qs import fusion_ready
+        fusion_ready.stop()
     except Exception:
         pass
     try:

@@ -360,7 +360,7 @@ def _insert(design, urn, role, label, key='op1', copy=False, like=None):
         return native.createForAssemblyContext(group)
     from . import fusion_fixcache as fc
     df = None
-    if not fc.offline():
+    if not fc.offline() and not (copy and urn in _COPY_CACHE):     # a second soft jaw: read a moment ago
         try:
             df = _find_file(urn, label)
         except RuntimeError:
@@ -484,6 +484,35 @@ def _put(design, key, px, want):
                     px[role].component.name, ', '.join(left)))
 
 
+def _plan(lib, stack, holder, jaw, plate, riser, adapter):
+    """[(role, urn, label)]: every piece of a stack, in the order they come in."""
+    out, two = [], bool(stack.get('plate2'))
+
+    def add(role, item):
+        out.append((role, item['urn'], item['name']))
+    if adapter:
+        add('adapter', adapter)
+    if plate:
+        add('plate', plate)
+    if riser:
+        add('riser', riser)
+        if two:
+            add('riser_b', riser)
+    add('holder', holder)
+    for role in nm.jaw_roles(holder, stack):
+        add(role, jaw)
+    carriage = lib.item(holder.get('carriage')) if holder.get('carriage') else None
+    for role in nm.carriage_roles(holder, stack) if carriage is not None else []:
+        add(role, carriage)
+        if two:
+            add(role + '_b', carriage)
+    if two:
+        add('holder_b', holder)
+        add('jaw1_b', jaw)
+        add('jaw2_b', jaw)
+    return out
+
+
 def place_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None, preview=False):
     """Insert and position the stack. Returns a short summary; raises on failure.
     preview: no Stock to joint (Show in 3D); fixtures are copied, and a marker shows where the
@@ -515,28 +544,13 @@ def place_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None, pre
         occ = _insert(design, urn, role, label, key, copy=preview or own, like=None if own else first.get(urn))
         first.setdefault(urn, occ)
         return occ
-    if adapter:
-        occs['adapter'] = ins(adapter['urn'], 'adapter', adapter['name'])
-    if plate:
-        occs['plate'] = ins(plate['urn'], 'plate', plate['name'])
-    if riser:
-        occs['riser'] = ins(riser['urn'], 'riser', riser['name'])
-        if stack.get('plate2'):
-            occs['riser_b'] = ins(riser['urn'], 'riser_b', riser['name'])
-    occs['holder'] = ins(holder['urn'], 'holder', holder['name'])
-    jaw_roles = nm.jaw_roles(holder, stack)
-    for role in jaw_roles:
-        occs[role] = ins(jaw['urn'], role, jaw['name'])
-    carriage = lib.item(holder.get('carriage')) if holder.get('carriage') else None
-    car_roles = nm.carriage_roles(holder, stack) if carriage is not None else []
-    for role in car_roles:
-        occs[role] = ins(carriage['urn'], role, carriage['name'])
-        if stack.get('plate2'):
-            occs[role + '_b'] = ins(carriage['urn'], role + '_b', carriage['name'])
-    if stack.get('plate2'):
-        occs['holder_b'] = ins(holder['urn'], 'holder_b', holder['name'])
-        occs['jaw1_b'] = ins(jaw['urn'], 'jaw1_b', jaw['name'])
-        occs['jaw2_b'] = ins(jaw['urn'], 'jaw2_b', jaw['name'])
+    plan = _plan(lib, stack, holder, jaw, plate, riser, adapter)
+    if not preview:
+        from . import fusion_ready
+        occs.update(fusion_ready.bring_in(design, key, plan, {jaw['urn']} if soft else ()) or {})
+    for role, urn, label in plan:
+        if role not in occs:
+            occs[role] = ins(urn, role, label)
 
     res = X.layout_stack(stack, frames_of(occs['plate']) if plate else None, holder,
                    frames_of(occs['holder']), jaw, frames_of(occs['jaw1']) if jaw else None,

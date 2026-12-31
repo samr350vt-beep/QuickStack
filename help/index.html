@@ -328,7 +328,7 @@
       <div>
         <p><b>Result</b> shows the stock, part and dovetail sizes and what the jaws close on. A ✖ line means this stack can't hold the stock, and lists stacks that can. Change the stock or pick another stack.</p>
         <p><b>Under the part … (jaws grip …)</b>, for flat jaws in OP 1: the stock below the part, and how much of it the jaws hold. A ⚠ line shows when the jaws grip more than there is, because the tool could then hit them. Change what it names, or Build anyway. The grip is measured on the jaw in <a href="#register-jaw">Register</a>; for a jaw that isn't measured it's the <a href="#machine">machine's</a> number. To be warned sooner, set <b>OP 1 jaw clearance</b> in <a href="#settings-defaults">Settings &gt; Defaults</a>.</p>
-        <p><b>Build</b> makes the stock, places the stacks, creates the setups and saves the job. Setups are finished just after the dialog closes: wait for the result message. The first Build saves once the stock and stacks are in place, and again when the setups are made. If a stack can't be placed, nothing is saved: press Undo to get the job back as it was. After that, a Build that only moves what's already there saves once, at the end. It also leaves OP 1 alone when its stock, part, jaws and position haven't changed. When it's done, the stack, stock and part are centered in the window. An op that's upside down in the job, like Prep or OP 2, is seen from its own top, so the view cube looks turned over.</p>
+        <p><b>Build</b> makes the stock, places the stacks, creates the setups and saves the job. Setups are finished just after the dialog closes: wait for the result message. The first Build saves once the stock and stacks are in place, and again when the setups are made (only at the end with <a href="#ready-stacks">ready-made stack files</a> on). If a stack can't be placed, nothing is saved: press Undo to get the job back as it was. After that, a Build that only moves what's already there saves once, at the end. It also leaves OP 1 alone when its stock, part, jaws and position haven't changed. When it's done, the stack, stock and part are centered in the window. An op that's upside down in the job, like Prep or OP 2, is seen from its own top, so the view cube looks turned over.</p>
       </div>
     </details>
     <p>Run Build Job again any time: see <a href="#changing">Changing a job that has setups</a>. See also <a href="#toolpaths">Toolpaths</a> and <a href="#setups">The setups you get</a>.</p>
@@ -869,6 +869,13 @@
       <div>
         <ul>
           <li><b>Save fixtures for offline</b>: with Fusion online, tick it and click OK. Every library fixture is saved on this computer, so stacks can be built with no connection. Do it again after adding or changing a fixture.</li>
+          <li id="ready-stacks"><b>Ready-made stack files</b>: makes Build faster. Off unless you tick it. Open a folder in the Data Panel and click <b>Use the folder open in the Data Panel</b> to say where the files go. The first time a job uses a plate, vise and jaws together, Build runs as usual and then QuickStack takes a few seconds to save them as one Fusion file. It does the same after you change a soft jaw blank or other fixture. Build also saves the job once, at the end: if Fusion closes partway through a new job's first Build, start that job again. Later jobs bring in that one file instead of every piece.
+            <ul>
+              <li>In the job nothing is different: each piece is linked to its own file, so <b>Get Latest</b> works on it, and the jaws open the same way. Soft jaws are still copied into each job.</li>
+              <li>Stacks with the same pieces share a file, whatever their name or jaw opening.</li>
+              <li>After you change a vise, plate or jaw, the next Build brings in the pieces one by one and then updates the file.</li>
+              <li>You can delete the files. QuickStack makes them again when it needs them. Not used while jobs stay on this computer.</li>
+            </ul></li>
         </ul>
       </div>
     </details>
@@ -921,6 +928,7 @@
 <ul>
   <li><code>QuickStack_startup.log</code>: starting the add-in.</li>
   <li><code>QuickStack_orient.log</code>: New Job, Build Job and Soft Jaws, step by step.</li>
+  <li><code>QuickStack_last_build.log</code>: the last finished Build, kept when another command starts a new log.</li>
   <li><code>…_parameters.txt</code>, next to the library file: written when a setup needs a look.</li>
 </ul>
 <h2>Where the buttons are</h2>

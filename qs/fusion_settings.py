@@ -8,7 +8,7 @@ import adsk.core
 
 from .fusion_register import atomic_write_json, forget_shop, load_config, save_config, library_path
 from .library import DEFAULT_PATH, OP2_OFFSETS
-from . import backup, config_file, fusion_backup, shop
+from . import backup, config_file, fusion_backup, ready, shop
 from . import defaults as qd
 
 CMD_ID = 'QuickStack_Settings'
@@ -120,6 +120,13 @@ class _Controller(object):
                                                      'when you click OK (needs Fusion online). Offline, '
                                                      'stacks are built from these copies. Do it again '
                                                      'after adding or changing a fixture.', 3, True)
+        g.addBoolValueInput('ready_stacks', 'Ready-made stack files', True, '', bool(self.cfg.get(ready.KEY)))
+        g.addTextBoxCommandInput('ready_folder', 'Kept in', self.cfg.get(ready.FOLDER_NAME) or 'No folder chosen', 2, True)
+        g.addBoolValueInput('ready_use_active', 'Use the folder open in the Data Panel', False, '', False)
+        g.addTextBoxCommandInput('ready_note', '', 'Faster Builds. The first time a job uses a plate, vise and hard '
+                                                   'jaws together, QuickStack saves them as one Fusion file in '
+                                                   'this folder, and later jobs bring in that file. In the job, '
+                                                   'each piece is still linked to its own file.', 4, True)
         self._shop_locks()
         self.cmd.setDialogInitialSize(560, 640)
 
@@ -418,6 +425,15 @@ class _Controller(object):
                 proj = '?'
             self.cfg['hub_library_folder_name'] = '{} / {}'.format(proj, fold.name)
             self.inputs.itemById('hub').text = self.cfg['hub_library_folder_name']
+        elif inp.id == 'ready_stacks':
+            self.cfg[ready.KEY] = inp.value
+        elif inp.id == 'ready_use_active':
+            fold = app.data.activeFolder
+            if fold is None:
+                _ui().messageBox('Open the folder for the stack files in the Data Panel first.', 'QuickStack')
+                return
+            self.cfg[ready.FOLDER], self.cfg[ready.FOLDER_NAME] = fold.id, fold.name
+            self.inputs.itemById('ready_folder').text = fold.name
         elif inp.id == 'library_backup':
             self.cfg[backup.KEY] = inp.value
         elif inp.id == 'local_jobs':
@@ -486,6 +502,9 @@ class _Controller(object):
         line = self._backup_line()
         if line:
             msgs.append(line)
+        if self.cfg.get(ready.KEY) and not ready.on(self.cfg):
+            msgs.append('✖ Ready-made stack files: NO FOLDER is chosen, so none are made.' if not self.cfg.get(ready.FOLDER)
+                        else 'Ready-made stack files: not used while jobs stay on this computer (never the cloud).')
         if self.cfg.get('local_jobs'):
             if not self.cfg.get('local_folder'):
                 msgs.append('✖ Jobs stay on this computer, but NO FOLDER is chosen: jobs won\'t be saved until '

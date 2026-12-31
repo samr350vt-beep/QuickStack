@@ -1,22 +1,25 @@
 # Installing QuickStack 0.58.7
 
 ## 1. Install the add-in
-1. Unzip so the folder is at
+1. Download `QuickStack-(version).zip` from the
+   [latest release](https://github.com/LathenMill/QuickStack/releases/latest), under *Assets*, and unzip it
+   so the folder is at
    `%appdata%\Autodesk\Autodesk Fusion 360\API\AddIns\QuickStack`
    (Mac: `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns/QuickStack`).
 2. In Fusion: **Utilities > Add-Ins > Scripts and Add-Ins > Add-Ins**, select **QuickStack**,
    click **Run**, and tick **Run on Startup**.
-3. A **QUICKSTACK** tab appears in the Design workspace.
+3. A **QUICKSTACK** tab appears in the Design and Manufacture workspaces.
 
-Updating later: unzip over the folder, then Stop and Run the add-in.
+Updating later: unzip over the folder, then click **Reload** in the **Set up** group on the QUICKSTACK tab.
+No Reload button (older than 0.58.3)? Use Stop and Run in Scripts and Add-Ins that one time.
 
 Don't install it in `Documents/QuickStack`: that folder holds your library, settings and offline
 fixtures, and replacing the add-in folder would take them with it (QuickStack warns if it finds
-itself there). Only share the zip from a release or GitHub, never a copy of your installed folder.
+itself there). Only share the zip from a release, never a copy of your installed folder.
 
 ## 2. Settings (once)
-Settings is in the **Set up** dropdown on the QUICKSTACK tab.
-- **Where jobs are saved**: tick *On this computer* and choose a folder, or open your Fusion jobs
+Settings is in the **Set up** group on the QUICKSTACK tab. Both of these are on its **Folders** tab.
+- **Where jobs are saved**: tick *On this computer (never the cloud)* and choose a folder, or open your Fusion jobs
   folder in the Data Panel and click *Use the folder open in the Data Panel*.
 - **Where the library is kept**: *In Fusion* (a hub folder every computer can reach), or on disk
   with **Choose disk folder…** (pick a synced OneDrive/SharePoint folder to share it). When two
@@ -38,16 +41,26 @@ person/company.
 
 **Machine.** Name, the plates on it, and stock sizing (per side, top, bottom, round-up).
 
-**Stack.** Machine, plate position and rotation, vise, jaws, seat. The check at the bottom must
+**Stack.** Machine, plate position and rotation, vise, jaws, seat. *Check* at the bottom must
 say Ready to save.
 
 ## 4. Run a job
-**New Job** > pick a STEP > orient it (face down or up, edge along X, turn/flip) > pick machine
-and stack > OK. You get the stock, the stack, and the setups (no toolpaths): **Prep** on dovetail stacks
-(dovetailed stock from the raw block, upside down), **Op 1** (part, stock, fixtures, WCS from
-the machine, the part's top centre to start with) and **Op 2** (part flipped, stock from Op 1), saved to your jobs folder.
+1. **New Job**: pick a STEP. **Build Job** then opens by itself.
+2. **Build Job**: click a flat *Face* (sitting down on the jaws or pointing up) and an edge for *X along*,
+   pick the *OP 1 stack* (it sets the machine too), check the stock size, then click **Build**.
+
+You get the stock, the workholding and these setups, saved to your jobs folder:
+- **Prep**, only on dovetail stacks: the dovetailed stock cut from the raw block, upside down.
+- **OP 1**: part, stock, fixtures, and the WCS and work offset from the machine (the part's top center and G54
+  unless you change them).
+- **OP 2** up to **OP 6**, only if you raise *Setups* in Build Job. A new job starts with OP 1 only; change that in
+  Settings > Defaults. Each one takes its stock from the setup before it.
+
+A setup has toolpaths only if you pick a *Template* for it, and they're generated when you say so. If OP 2 holds
+the part in soft jaws, run **Soft Jaws** next. Then program the rest in Manufacture as usual.
+
+**Help** in the **Each job** group explains every button.
 
 ## Notes
 - Library files live in a Fusion hub; inserting them needs the job in the same hub.
-- If something fails, the message says which step and why. `op1_parameters.txt` is written next
-  to the library only when an Op 1 setting didn't take.
+- If something fails, the message says which step and why. The **Problems** tab in Help lists what to do.

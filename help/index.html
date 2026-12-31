@@ -238,10 +238,11 @@
         <p>On a stack tilted for an angled face, the WCS axes come from flat faces of that stack, as you'd pick them by hand. With no stack they come from a flat face or straight edge of the part.</p>
       </div>
     </details>
-    <details class="sub" id="orient-jaws" data-find="jaws reversed step seat number of jaws position per job chuck vise">
+    <details class="sub" id="orient-jaws" data-find="jaws missing rows not showing reversed step seat number of jaws position per job chuck vise">
       <summary>Jaws for this job: reversed, step, number of jaws</summary>
       <div>
         <p>You don't need a stack for every way of using the same vise or chuck. Under each op's stack, change how its jaws are used for this job only. The rows start as the stack has them, and the stack in the library stays as it is.</p>
+        <p>To see these rows under your saved stacks, set <a href="#settings-defaults">Settings &gt; Defaults</a> &gt; Build Job &gt; <b>Jaw choices</b> to <i>Under every stack</i>. Until then they show only under <b>Build for this job</b>, and in a job that already has its own jaws.</p>
         <ul>
           <li><b>Jaws</b>: any registered jaws that fit that vise or chuck.</li>
           <li><b>Jaw position</b>: which mounting position they are in.</li>
@@ -844,13 +845,14 @@
         </ul>
       </div>
     </details>
-    <details class="sub" id="settings-defaults" data-find="start with part from face is g55 stock mode generate toolbar buttons icons milling setup default stack template jaw cut prep dovetail f3dhsm-template op 1 jaw clearance clamp stock warning">
+    <details class="sub" id="settings-defaults" data-find="start with part from face is jaw choices position reversed g55 stock mode generate toolbar buttons icons milling setup default stack template jaw cut prep dovetail f3dhsm-template op 1 jaw clearance clamp stock warning">
       <summary>Defaults</summary>
       <div>
         <p>A section for each command, with what its dialog starts with. You can still change any of it in the dialog, and a job you've already built keeps its own choices.</p>
         <ul>
           <li><b>New Job</b> and <b>New From Job</b>: <b>Part from</b>.</li>
           <li><b>Build Job</b>: <b>Face is</b>, <b>Setups</b> (how many ops a new job starts with), <b>OP 2 offset</b> and <b>Stock mode</b>. The WCS is set on each <a href="#machine-wcs">machine</a>.</li>
+          <li><b>Build Job: Jaw choices</b>: <i>Under every stack</i> lets you use one saved stack and <a href="#orient-jaws">change its jaws</a> for each job. <i>Only under Build for this job</i> (to start with) keeps those rows out of the way: a saved stack is used as it is.</li>
           <li><b>Build Job: OP 1 jaw clearance</b>: the least room you want between the part and the top of the flat OP 1 jaws, for example .020". Build Job <a href="#orient-build">warns</a> when there's less, on every job. It doesn't change the stock size. 0 (to start with) warns only when the part sits down between the jaws.</li>
           <li id="settings-notes"><b>Workholding in setup notes</b>: Yes makes Build and <a href="#softjaws">Soft Jaws</a> write each op's stack, plate, vise or chuck and jaws in its setup's notes, with the jaws you picked for that job. A post that prints the setup notes then shows them at the top of the program. Your own notes stay below them. Don't edit QuickStack's lines: the next Build writes them again. No (to start with) takes them out at the next Build.</li>
           <li><b>After Build: Show</b>: <i>Only the first op's stack</i> hides the other ops' workholding when Build adds stacks to a job, so you see Prep's (or OP 1's if there's no Prep). Swap one op's stack in a job you've built, and you see that op's. It also makes that op's setup the active one, so its machine shows too. Turn the others on with the light bulb on <b>Workholding Op2</b> and so on. To see another op, make its setup active as well. <a href="#softjaws">Soft Jaws</a> does the same for OP 2's stack. What you show or hide after that stays that way. <i>Every op's stack</i> (to start with) hides nothing.</li>

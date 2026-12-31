@@ -80,6 +80,15 @@ def options(lib, stack, now):
     }
 
 
+def shown(opts, every_stack, job_only, changed):
+    """The keys whose rows show, of `options`. every_stack: the Settings choice to have them under saved
+    stacks too. Build for this job (job_only) always has them, and which jaws even when only one fits: no
+    stack name or picture says so. So does a job saved with its own jaws (changed), or nobody would see it."""
+    if not (every_stack or job_only or changed):
+        return set()
+    return {k for k, rows in opts.items() if len(rows) >= (1 if k == 'urn' and job_only else 2)}
+
+
 def changes(lib, stack, now):
     """What the job changes from the stack's own jaw setup, or None."""
     own = settle(lib, stack, (stack or {}).get('jaws'))

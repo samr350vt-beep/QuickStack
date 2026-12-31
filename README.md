@@ -68,7 +68,7 @@ Choose which buttons show there in Settings > Defaults > Milling > Setup buttons
 | Soft Jaws | Cut OP 2's soft jaw blanks (OP 2 sitting OP 1 top down): zero-clearance pocket from the part, relief corners for the chosen end mill |
 | Post | Post the job's setups into its work order folder: POSTED G-CODE by machine, CAMPLETE by op, tool lists in SETUP SHEETS. Won't post a setup with out-of-date toolpaths |
 | Library | Look through stacks, machines and workholding; show a stack in 3D; rename, duplicate or delete them. A stack's picture (taken by Show in 3D, or Picture from this view) shows here and under its list in Build Job; pictures live in `pictures/` beside library.json |
-| Settings | Jobs folder (Fusion), a folder for each work order, a shop settings file that sets up every computer the same, shared library location (disk), defaults for New Job, New From Job and Build Job (Part from, Face is, Setups, OP 2 offset, Stock mode, OP 1 / OP 2 stacks and templates, prep template, jaw cut template), which buttons show in Milling > Setup |
+| Settings | Jobs folder (Fusion), a folder for each work order, a shop settings file that sets up every computer the same, shared library location (disk), defaults for New Job, New From Job and Build Job (Part from, Face is, Setups, OP 2 offset, Stock mode, Jaw choices, OP 1 / OP 2 stacks and templates, prep template, jaw cut template), which buttons show in Milling > Setup |
 | Help | Opens the guide (help/index.html) in a docked panel: tabs for Each job, Set up, Problems and Joint origins, and a search box |
 
 ## Starting a job from another add-in

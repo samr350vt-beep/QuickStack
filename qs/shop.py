@@ -21,7 +21,7 @@ MISSING = '_shop_missing'               # ditto: no copy of the shop file at all
 MARKS = (OWN, NOTE, MISSING)
 
 DEFAULT_KEYS = ('part_from', 'newfrom_part_from', 'face_is', 'setups', 'op2_offset', 'stock_mode',
-                'op1_clear_cm', 'relief_tool_cm', 'relief_style', 'slot_cutter_cm', 'plunge_clear_cm', 'line_past_cm', 'generate', 'setup_notes', 'show_first_op',
+                'op1_clear_cm', 'relief_tool_cm', 'relief_style', 'slot_cutter_cm', 'plunge_clear_cm', 'line_past_cm', 'generate', 'setup_notes', 'show_first_op', 'jaw_rows',
                 'op1_stack', 'op2_stack', 'prep_from', 'op1_template', 'op2_template', 'softjaw_template')
 
 

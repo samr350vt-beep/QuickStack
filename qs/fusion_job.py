@@ -786,7 +786,7 @@ class OrientController(object):
                 'plate are listed.' + JOB_ONLY)
 
         def jaw_inputs(k, what):
-            """How this job uses the stack's jaws. Each row shows only when there is a choice (_jaw_rows)."""
+            """How this job uses the stack's jaws. Which rows show: _jaw_rows."""
             i.addDropDownCommandInput(k + '_jw', 'Jaws', dd).tooltip = \
                 'Which jaws to use in {}, from the ones registered for this vise or chuck.{}'.format(what, JOB_ONLY)
             i.addDropDownCommandInput(k + '_jp', 'Jaw position', dd).tooltip = \
@@ -1620,14 +1620,16 @@ class OrientController(object):
         self._manual.discard(key + '_gap')             # other jaws open differently: pick the gap again
 
     def _jaw_rows(self, key, on):
-        """Show the op's jaw rows that have something to choose. Build for this job always shows which jaws
-        it uses: no stack name or picture says so."""
-        opts = self.__dict__.get('_jaw_opts', {}).get(key, {})
+        """Show the op's jaw rows that jaw_choice.shown says to."""
+        rows = ()
+        if on:
+            building = self._stack_item(key) == BUILD_ONE
+            changed = not building and jc.saved(self.last_rec, key, self._library_stack(key))
+            rows = jc.shown(self.__dict__.get('_jaw_opts', {}).get(key, {}), qd.jaw_rows(self.qs_cfg), building, changed)
         for suffix, what in JAW_LISTS + (('_jr', 'reversed'),):
             inp = self.inputs.itemById(key + suffix)
             if inp is not None:
-                least = 1 if what == 'urn' and self._stack_item(key) == BUILD_ONE else 2
-                inp.isVisible = bool(on) and len(opts.get(what, [])) >= least
+                inp.isVisible = what in rows
 
     def _machine(self):
         item = self.inputs.itemById('machine').selectedItem

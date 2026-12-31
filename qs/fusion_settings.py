@@ -166,6 +166,11 @@ class _Controller(object):
                                                      'click Machine.', 2, True)
         drop(g, 'stock_mode', 'Stock mode', list(MODE_LABELS), d['stock_mode'],
              'Build Job: how the stock is sized.')
+        drop(g, 'jaw_rows', 'Jaw choices', list(qd.JAW_ROW_LABELS), d['jaw_rows'],
+             'Build Job: where Jaws, Jaw position, Reversed jaws, Rests on and Number of jaws show.\n'
+             'Under every stack: use one saved stack and change its jaws for each job.\n'
+             'Only under Build for this job: a saved stack is used as it is. A job that already has its own jaws '
+             'still shows them.')
         from .fusion_machines import _length_units
         clear = g.addValueInput('def_op1_clear_cm', 'OP 1 jaw clearance', _length_units(),
                                 adsk.core.ValueInput.createByReal(d['op1_clear_cm']))

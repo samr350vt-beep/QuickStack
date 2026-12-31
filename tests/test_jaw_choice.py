@@ -170,10 +170,11 @@ class CylinderAxis(FusionStandIn):
 
 
 class Rows(FusionStandIn):
-    def dialog(self, rec=None):
+    def dialog(self, rec=None, jaw_rows='yes'):
         fj = self.load('fusion_job')
         c = fj.OrientController.__new__(fj.OrientController)
         c.lib, c.last_rec, c._manual = library(), rec or {}, {'op1_gap'}
+        c.qs_cfg = {'defaults': {'jaw_rows': jaw_rows}}
         box = {k: Box() for k in ('stack', 'op1_jw', 'op1_jp', 'op1_jr', 'op1_js', 'op1_jn')}
         c.inputs = types.SimpleNamespace(itemById=box.get)
         c.stacks = {'Chuck': CHUCK3, 'Six': dict(SIX, id='s6')}
@@ -241,6 +242,32 @@ class Rows(FusionStandIn):
         c._jaw_rows('op1', True)
         self.assertTrue(box['op1_jw'].isVisible)
         self.assertEqual(len(box['op1_jw'].names), 1)
+
+    def test_settings_can_keep_them_off_saved_stacks(self):
+        c, box = self.dialog(jaw_rows='no')
+        self.assertEqual(self.shown(box), [])
+        self.assertIs(c._stack(), CHUCK3)
+        c.qs_cfg = {}                                  # Settings never saved
+        c._jaw_rows('op1', True)
+        self.assertEqual(self.shown(box), [])
+
+    def test_a_job_with_its_own_jaws_always_shows_them(self):
+        c, box = self.dialog({'stack': 's', 'op1_jaws': {'reversed': True}}, jaw_rows='no')
+        self.assertEqual(self.shown(box), ['op1_jr', 'op1_js'])
+        box['op1_jr'].value = False                    # back to the stack's own: the row stays to change again
+        c._jaws_picked('op1')
+        c._jaw_rows('op1', True)
+        self.assertEqual(self.shown(box), ['op1_jr'])
+        box['stack'].sel = 'Six'                       # another stack is used as it is
+        c._start_jaws('op1')
+        c._jaw_rows('op1', True)
+        self.assertEqual(self.shown(box), [])
+
+    def test_build_for_this_job_has_them_with_the_setting_off(self):
+        c, box = self.dialog(jaw_rows='no')
+        c._stack_item = lambda key: 'Build for this job…'
+        c._jaw_rows('op1', True)
+        self.assertEqual(self.shown(box), ['op1_jr', 'op1_jw'])
 
     def test_hidden_with_the_op(self):
         c, box = self.dialog()

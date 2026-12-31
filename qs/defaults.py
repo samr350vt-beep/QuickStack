@@ -11,6 +11,7 @@ whether toolpaths that have never been generated are generated after Build (ever
 dovetail fixture (dovetail.PREP_SIZES), drawn when the stock is first built.
 'setup_notes': whether Build and Soft Jaws write the workholding in each setup's notes (every job).
 'show_first_op': whether Build shows only the first op's workholding when it adds stacks (every job).
+'jaw_rows': whether Build Job shows the jaw choices under a saved stack (every job; see jaw_choice.shown).
 """
 
 from .library import (OP1_OFFSET, OP1_WCS_DEFAULT, OP2_WCS_DEFAULT, OP2_OFFSET_DEFAULT, WCS_PLATE_TOP, clean_wcs,
@@ -34,6 +35,7 @@ GENERATE_LABELS = ((GEN_NO, "No, I'll click Generate"), (GEN_YES, 'Yes, after Bu
 # The workholding in each setup's notes, for a post that prints them (setup_notes.py).
 NOTES_LABELS = ((GEN_NO, 'No'), (GEN_YES, 'Yes'))
 SHOW_LABELS = ((GEN_NO, "Every op's stack"), (GEN_YES, "Only the first op's stack"))
+JAW_ROW_LABELS = ((GEN_NO, 'Only under Build for this job'), (GEN_YES, 'Under every stack'))
 # QuickStack buttons that can also show in Manufacture > Milling > Setup, in the order they show.
 MILLING_JOB = (('QuickStack_NewJob', 'New Job'), ('QuickStack_NewFromJob', 'New From Job'),
                ('QuickStack_Orient', 'Build Job'), ('QuickStack_AdjustStock', 'Adjust Stock'),
@@ -66,7 +68,7 @@ SETUPS = tuple(range(1, qo.MAX_OPS + 1))                      # how many ops a n
 BUILT_IN = {'part_from': PART_FILE, 'newfrom_part_from': PART_FILE, 'face_is': FACE_DOWN,
             'setups': qo.NEW_JOB_OPS,
             'op2_offset': OP2_OFFSET_DEFAULT, 'stock_mode': MODE_REL_BOX, 'generate': GEN_NO, 'setup_notes': GEN_NO,
-            'show_first_op': GEN_NO,
+            'show_first_op': GEN_NO, 'jaw_rows': GEN_NO,
             'op1_clear_cm': 0.0, 'relief_tool_cm': 0.15875, 'relief_style': RELIEF_MILL,
             'milling_buttons': MILLING_BUILT_IN, 'op1_stack': '', 'op2_stack': '',
             'prep_from': PREP_FILE, 'op1_template': TPL_LAST, 'op2_template': TPL_LAST, 'softjaw_template': TPL_LAST,
@@ -107,6 +109,7 @@ def get(cfg):
         'generate': _pick(d.get('generate'), GENERATE, BUILT_IN['generate']),
         'setup_notes': _pick(d.get('setup_notes'), GENERATE, BUILT_IN['setup_notes']),
         'show_first_op': _pick(d.get('show_first_op'), GENERATE, BUILT_IN['show_first_op']),
+        'jaw_rows': _pick(d.get('jaw_rows'), GENERATE, BUILT_IN['jaw_rows']),
         'op1_clear_cm': _length(d.get('op1_clear_cm'), BUILT_IN['op1_clear_cm']),
         'relief_tool_cm': _length(d.get('relief_tool_cm'), 0.0) or BUILT_IN['relief_tool_cm'],
         'relief_style': _pick(d.get('relief_style'), tuple(k for k, _ in RELIEF_LABELS), BUILT_IN['relief_style']),
@@ -125,6 +128,10 @@ def setup_notes(cfg):
 
 def show_first_op(cfg):
     return get(cfg)['show_first_op'] == GEN_YES
+
+
+def jaw_rows(cfg):
+    return get(cfg)['jaw_rows'] == GEN_YES
 
 
 def _saved_wcs(cfg, key):

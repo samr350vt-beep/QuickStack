@@ -5,6 +5,52 @@ stacks, and get a saved job with sized stock, the stack placed and jointed, and 
 ready to program. Built on the named-joint-origin idea from Forefront's Fixture Manager (MIT),
 reworked around machines, stacks and stock prep.
 
+## Getting started
+You need Autodesk Fusion on Windows or Mac.
+
+### 1. Install
+1. Download **QuickStack-(version).zip** from the
+   [latest release](https://github.com/LathenMill/QuickStack/releases/latest), under *Assets*.
+   Don't use the *Source code* downloads or the green *Code* button: their folder has the wrong name.
+2. Unzip it, and copy the **QuickStack** folder (the one with `QuickStack.manifest` directly inside) into
+   Fusion's AddIns folder:
+   - **Windows:** paste `%appdata%\Autodesk\Autodesk Fusion 360\API\AddIns` into File Explorer's address bar.
+   - **Mac:** in Finder, choose **Go > Go to Folder** and paste
+     `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns`.
+3. In Fusion, open **Utilities > Add-Ins > Scripts and Add-Ins**, find **QuickStack**, run it, and tick
+   **Run on Startup**.
+
+A **QUICKSTACK** tab appears in the Design and Manufacture workspaces. Its buttons are in two groups:
+**Set up** and **Each job**.
+
+**Updating:** download the new zip, copy its QuickStack folder over the old one, then click **Reload** in the
+**Set up** group. Your library and settings are kept somewhere else, so they aren't touched.
+
+### 2. Set up your workholding (once)
+QuickStack comes with an empty library: you add your shop's own workholding. All of these are in the
+**Set up** group. Start with one vise, its jaws and one machine; you can add the rest later.
+
+1. **Settings**: choose where jobs are saved and where the library is kept.
+2. **Rig**: open the vendor's model of a plate, vise or jaw, and click where it sits, bolts on and grips.
+3. **Register**: add it to the library. Rig offers this when it's done. Give a vise and the jaws that fit it
+   the same *Jaw type*.
+4. **Machine**: name it, pick the plates on it, and set how much stock to add.
+5. **Stack**: save a set that goes together on that machine, such as plate + vise + jaws.
+
+Someone else at your shop already did this? Choose the same library folder in **Settings** and skip steps 2 to 5.
+
+### 3. Run a job
+These are in the **Each job** group.
+
+1. **New Job**: choose the customer's STEP. **Build Job** then opens by itself.
+2. **Build Job**: click a flat face and an edge to turn the part the right way, pick the stack, check the stock
+   size, then click **Build**. You get a saved job with the stock, workholding and setups in place.
+3. **Soft Jaws**: only if OP 2 holds the part in soft jaws.
+4. Program the part in Manufacture as usual.
+
+Stuck? Click **Help** in the **Each job** group. It explains every button and has a *Problems* tab.
+[INSTALL.md](INSTALL.md) has more detail on installing and setting up.
+
 ## Commands (QUICKSTACK tab, Design and Manufacture workspaces)
 New Job, Build Job and Soft Jaws are also in Manufacture > Milling > Setup, next to New Setup.
 Choose which buttons show there in Settings > Defaults > Milling > Setup buttons.

@@ -247,9 +247,14 @@ class Rows(FusionStandIn):
         c, box = self.dialog(jaw_rows='no')
         self.assertEqual(self.shown(box), [])
         self.assertIs(c._stack(), CHUCK3)
+
+    def test_they_show_until_settings_says_otherwise(self):
+        c, box = self.dialog()
+        before = self.shown(box)
+        self.assertTrue(before)
         c.qs_cfg = {}                                  # Settings never saved
         c._jaw_rows('op1', True)
-        self.assertEqual(self.shown(box), [])
+        self.assertEqual(self.shown(box), before)
 
     def test_a_job_with_its_own_jaws_always_shows_them(self):
         c, box = self.dialog({'stack': 's', 'op1_jaws': {'reversed': True}}, jaw_rows='no')

@@ -68,7 +68,7 @@ SETUPS = tuple(range(1, qo.MAX_OPS + 1))                      # how many ops a n
 BUILT_IN = {'part_from': PART_FILE, 'newfrom_part_from': PART_FILE, 'face_is': FACE_DOWN,
             'setups': qo.NEW_JOB_OPS,
             'op2_offset': OP2_OFFSET_DEFAULT, 'stock_mode': MODE_REL_BOX, 'generate': GEN_NO, 'setup_notes': GEN_NO,
-            'show_first_op': GEN_NO, 'jaw_rows': GEN_NO,
+            'show_first_op': GEN_NO, 'jaw_rows': GEN_YES,
             'op1_clear_cm': 0.0, 'relief_tool_cm': 0.15875, 'relief_style': RELIEF_MILL,
             'milling_buttons': MILLING_BUILT_IN, 'op1_stack': '', 'op2_stack': '',
             'prep_from': PREP_FILE, 'op1_template': TPL_LAST, 'op2_template': TPL_LAST, 'softjaw_template': TPL_LAST,

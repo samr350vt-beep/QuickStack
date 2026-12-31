@@ -117,6 +117,9 @@ version; `origin` is the user's fork.
   first made, so one that was moved or jointed into place jumps (turning it off again restores it).
   New Job "work in it" (`_lock_to_part`) grounds them, and if anything moved, undoes that and uses a
   rigid group with an empty grounded component (Part Lock). STEP imports come in grounded.
+- With Manufacture open, a body's name set while its base feature is being edited is lost ('Body2'). Name it
+  after `finishEdit`. Each OP 2 soft jaw holds a hidden 'Uncut jaw (stock)' body, the OP2 Softjaws stock
+  (`fusion_stack.add_uncut`): leave it out of any list of jaw bodies (`softjaw.is_uncut`).
 - `ops.py` owns the op count (OP 1 .. OP 6, a new job starts with 1) and how OP 2+ hold the part
   (`held_pose`: which side sits down, Turn in quarter turns; Face I pick or an X along edge:
   `face_axes` + `held_point`, with the part measured along those axes by Orient's `_extents`, the

@@ -201,6 +201,7 @@ class OldStacks(FusionStandIn):
         class Setup:
             name = 'OP 2'
             models = [body] if prop == 'models' else []
+            stockSolids = [body] if prop == 'stock' else []
             parameters = types.SimpleNamespace(itemByName=lambda n: types.SimpleNamespace(
                 value=types.SimpleNamespace(value=picks[n])) if n in picks else None)
 
@@ -217,7 +218,7 @@ class OldStacks(FusionStandIn):
         self.assertEqual(self.left(), (True, ''))
 
     def test_kept_while_a_setup_is_on_it(self):
-        for prop, what in (('fixtures', 'fixtures'), ('models', 'part'), ('zero', 'zero')):
+        for prop, what in (('fixtures', 'fixtures'), ('models', 'part'), ('zero', 'zero'), ('stock', 'stock')):
             deleted, notes = self.left('old', prop)
             self.assertFalse(deleted, prop)
             self.assertIn('OP 2 ({})'.format(what), notes)

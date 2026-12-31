@@ -11,6 +11,7 @@ import adsk.fusion
 from . import moves
 from . import names as nm
 from . import ops as qo
+from . import softjaw as SJ
 from . import xform as X
 from . import trail
 from .fusion_job import (ATTR, STOCK_NAME, _recompute, _health, _unground, _fmt_matrix,
@@ -294,6 +295,36 @@ def _insert_copy(design, group, urn, label, df=None):
     return native
 
 
+def add_uncut(comp, copies):
+    """Put these (temporary bodies, in the jaw's own coordinates) in a soft jaw's component as its hidden
+    uncut copy: the stock for cutting the jaws. All or nothing: one that isn't named and hidden would be taken
+    for a jaw."""
+    had = list(comp.bRepBodies)
+    bf = comp.features.baseFeatures.add()
+    bf.startEdit()
+    try:
+        for tb in copies:
+            comp.bRepBodies.add(tb, bf)
+    finally:
+        bf.finishEdit()
+    bf.name = SJ.UNCUT_FEATURE
+    # Named after the edit: with Manufacture open, a name given during it is lost (checked in Fusion).
+    new = [b for b in comp.bRepBodies if not any(b == h for h in had)]
+    ok = len(new) == len(copies)
+    for b in new if ok else ():
+        b.name = SJ.UNCUT_BODY
+        b.isLightBulbOn = False
+        ok = ok and SJ.is_uncut(b.name) and not b.isLightBulbOn
+    if not ok:
+        bf.deleteMe()
+        raise RuntimeError('the uncut copy of {} could not be named and hidden'.format(comp.name))
+
+
+def uncut_bodies(occ):
+    """The uncut copy in a soft jaw's occurrence ([] in a job from before QuickStack kept one)."""
+    return [b for b in occ.bRepBodies if SJ.is_uncut(b.name)]
+
+
 def _insert_local(design, group, df, urn, label):
     """Fixture made local to the job: a copy of its bodies and FM_ origins (from this computer's
     offline copy when current). Falls back to insert + break link."""
@@ -483,6 +514,13 @@ def place_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None, pre
         own = soft and role.startswith('jaw')          # each soft jaw is cut on its own
         occ = _insert(design, urn, role, label, key, copy=preview or own, like=None if own else first.get(urn))
         first.setdefault(urn, occ)
+        if own and key == 'op2' and not preview:       # the only stack Soft Jaws cuts
+            comp = occ.component
+            tbm = adsk.fusion.TemporaryBRepManager.get()
+            try:
+                add_uncut(comp, [tbm.copy(b) for b in comp.bRepBodies if b.isSolid])
+            except Exception as ex:                    # Soft Jaws makes it then
+                trail.step('stack: no uncut copy of {} ({})'.format(label, ex))
         return occ
     if adapter:
         occs['adapter'] = ins(adapter['urn'], 'adapter', adapter['name'])

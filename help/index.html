@@ -393,10 +393,10 @@
         <p><b>Build</b> adds an <b>OP2 Softjaws</b> setup for machining the jaws whenever OP 2 is on soft jaws. Its toolpaths are added when <b>Soft Jaws</b> cuts the pocket. Until then, changing OP 2's stack makes the setup again, or takes it out if the new stack has no soft jaws. It goes at the end of the list, because OP 2 takes its stock from the setup just above it, and that has to be OP 1.</p>
         <p>Soft Jaws finishes with OP 2's stack showing and centered in the window, and <b>OP2 Softjaws</b> as the active setup.</p>
         <ul>
-          <li>Model: the two cut jaws. Stock: a box around them. WCS: top center of that box, or the same zero and offset as OP 1 if you picked that in <a href="#machine-wcs">Machine</a>.</li>
+          <li>Model: the two cut jaws. Stock: the same jaws before they were cut, kept as a hidden body (<b>Uncut jaw (stock)</b>) in each jaw. WCS: top center of the jaws, or the same zero and offset as OP 1 if you picked that in <a href="#machine-wcs">Machine</a>.</li>
           <li>Fixtures: the rest of the OP 2 stack, on OP 2's machine. Toolpaths: the <b>Jaw cut</b> template from Build Job.</li>
         </ul>
-        <p>Cutting the jaws again leaves this setup as it is: re-pick its model and regenerate.</p>
+        <p>Cutting the jaws again leaves this setup as it is: re-pick its model and regenerate. Only a stock box from an older QuickStack is changed to the uncut jaws. A stock you picked yourself stays.</p>
         <p>If you swap to other soft jaws, this setup goes onto the new ones. Its toolpaths aren't generated for you: re-pick anything they had on the old jaws first. If you swap to jaws that aren't soft, the setup is taken out, unless it has toolpaths.</p>
       </div>
     </details>
@@ -892,6 +892,7 @@
   <tr><td>⚠ Only … between the part and the OP 1 jaws</td><td>The part clears the jaws, but by less than <b>OP 1 jaw clearance</b> in <a href="#settings-defaults">Settings &gt; Defaults</a>. Change what the line names, or Build anyway.</td></tr>
   <tr><td>✖ about the jaw gap</td><td>The gap has to be smaller than the part and inside what the vise opens to. Change <a href="#orient-gap">Jaw gap</a>, or type 0 to go back to QuickStack's own.</td></tr>
   <tr><td>The soft jaws were NOT cut</td><td>The lines under it say why, usually the part depth or the jaw gap. Fix it and run <a href="#softjaws">Soft Jaws</a> again.</td></tr>
+  <tr><td>⚠ Stock is a box around the jaws</td><td>QuickStack has no copy of these soft jaws from before they were cut, so the <b>OP2 Softjaws</b> stock is a plain box. The toolpaths still work, but cut a little extra air. To use the uncut jaws, go online and run <a href="#softjaws-setup">Soft Jaws</a> again.</td></tr>
   <tr><td>⚠ The clamping range may be wrong, or a jaw is not measured yet</td><td>Open that jaw, make sure its bodies are showing, and click <a href="#register-jaw">Register</a> again. You can still Build.</td></tr>
   <tr><td>A message says to press Undo</td><td>Do it (Ctrl/Cmd+Z) before anything else: something had already moved when it stopped. Then fix what the message names and run it again.</td></tr>
   <tr><td>A fixture isn't saved on this computer for offline use</td><td>Go online once, then Settings &gt; Advanced &gt; <a href="#settings-advanced">Save fixtures for offline</a>.</td></tr>

@@ -20,7 +20,17 @@ RELIEF_MILL, RELIEF_DRILLED = 'mill', 'drilled'
 RELIEF_LABELS = ((RELIEF_MILL, 'End mill size'), (RELIEF_DRILLED, 'Drilled, sized to the corner'))
 DRILL_MIN_DEG = 30.0  # a part corner sharper than this would need a huge drill: it gets RELIEF_MILL's circle
 
+# A hidden copy of each soft jaw from before it was cut, in the jaw's own component so it moves with it:
+# the stock of the OP2 Softjaws setup. Never a jaw to cut, a model or a fixture.
+UNCUT_BODY = 'Uncut jaw (stock)'
+UNCUT_FEATURE = 'QS softjaw uncut'
+
 MIN_BITE = 0.254      # cm (.100"): least jaw under each side of the part before Orient warns
+
+
+def is_uncut(name):
+    """Is this body the uncut copy? (Fusion may number a second one: 'Uncut jaw (stock) (1)'.)"""
+    return (name or '').startswith(UNCUT_BODY)
 
 
 def auto_gap(width, clamp=None, step=0.127, unsure=False):

@@ -621,6 +621,26 @@
   </div>
 </details>
 
+<details class="sec" id="studs" data-find="stud pattern lang zero point holes counterbore thread 52 96 tolerance">
+  <summary><img src="../resources/studs/32x32.png" alt=""><span>Add Studs <span class="why">Cut zero-point stud holes into a fixture you drew</span></span></summary>
+  <div class="body">
+    <ol>
+      <li>Open the fixture and click <b>Add Studs</b>.</li>
+      <li>Click the <b>Face</b> the studs go into, usually the bottom, and pick the <b>Pattern</b>: 52 or 96 mm.</li>
+      <li>Leave <b>Center</b> and <b>X along</b> empty for the middle of the face and the file's X, or click a point and a straight edge. <b>Turn</b> turns the pattern: 45 makes a diamond.</li>
+      <li>Check the <b>Hole sizes</b>, then click <b>Cut holes</b>.</li>
+    </ol>
+    <p>It cuts the holes, chamfers and threads, and adds the pattern's <code>FM_ZP_</code> joint origin. The threads aren't modeled, only marked. To use the fixture, <a href="#rig">Rig</a> and <a href="#register">Register</a> it as usual. In Rig, set <b>Stud pattern</b> to the same size and click the same face or the four holes under Studs.</p>
+    <details class="sub" id="studs-sizes" data-find="tolerance manufacturer default fit loose tight">
+      <summary>Hole sizes for other studs</summary>
+      <div>
+        <p>The boxes start with sizes for Lang studs: M8 in a 12.025 mm counterbore for 52 mm, M10 in 16.025 mm for 96 mm. For another make, type its sizes. Depths are from the face. Write the thread the metric way, like <code>M8x1.25</code>.</p>
+        <p>Tick <b>Save as my defaults</b> to start with your sizes next time. Each pattern keeps its own, on this computer. <b>Fill in the Lang sizes</b> puts the first ones back.</p>
+      </div>
+    </details>
+  </div>
+</details>
+
 <details class="sec" id="register" data-find="add to library">
   <summary><img src="../resources/register/32x32.png" alt=""><span>Register <span class="why">Add a rigged fixture to the library</span></span></summary>
   <div class="body">

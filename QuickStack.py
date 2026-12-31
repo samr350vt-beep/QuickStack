@@ -15,7 +15,7 @@ if _HERE not in sys.path:
 for _name in [m for m in sys.modules if m == 'qs' or m.startswith('qs.')]:
     del sys.modules[_name]
 
-from qs import fusion_rig, fusion_register, fusion_machines, fusion_job, fusion_softjaw, fusion_post, fusion_settings, fusion_manage, fusion_help, fusion_reload  # noqa: E402
+from qs import fusion_rig, fusion_studs, fusion_register, fusion_machines, fusion_job, fusion_softjaw, fusion_post, fusion_settings, fusion_manage, fusion_help, fusion_reload  # noqa: E402
 
 WORKSPACE = 'FusionSolidEnvironment'
 EXTRA_WORKSPACES = ('CAMEnvironment',)   # same buttons in Manufacture (Orient ends there)
@@ -88,6 +88,7 @@ def _build():
     fusion_help.start(job, RESOURCES)
     # One-time set up.
     fusion_rig.start(setup, RESOURCES)
+    fusion_studs.start(setup, RESOURCES)
     fusion_register.start(setup, RESOURCES)
     fusion_machines.start(setup, RESOURCES)
     fusion_manage.start(setup, RESOURCES)
@@ -273,6 +274,7 @@ def stop(context):
         fusion_job.stop(job)
         fusion_machines.stop(setup)
         fusion_register.stop(setup)
+        fusion_studs.stop(setup)
         fusion_rig.stop(setup)
         for p in (job, setup, old):
             if p:

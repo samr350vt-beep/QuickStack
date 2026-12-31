@@ -58,6 +58,7 @@ Choose which buttons show there in Settings > Defaults > Milling > Setup buttons
 | Command | What it does |
 |---|---|
 | Rig | Click through a plate / vise / jaw / fixture to create its FM_ joint origins (no STEP needed) |
+| Add Studs | Cuts the four zero-point stud holes (52 or 96 mm) into a fixture you drew, and adds their FM_ZP_ joint origin. Every hole size can be changed, and saved as your own defaults |
 | Register | Adds the open plate / vise / jaw / fixture design to the library |
 | Machine | A machine: its zero point plates, stock sizing rule, Fusion machine, and where new OP 1 and OP 2 setups put the WCS (Table Top Center, Zero Point Top Center, Model Top Center or Model Bottom Center; OP 1 also Stock Top Center or Stock Bottom Center), OP 1's work offset, and whether soft jaw cutting uses the same zero |
 | Stack | A named stack of fixtures for a machine (plate, position, rotation, vise, jaws, where the stock sits), optionally with a second vise on the same plate holding one long stock. After saving it can show the stack in 3D, or Check fit: build it at the smallest and largest opening and list parts that run into each other |

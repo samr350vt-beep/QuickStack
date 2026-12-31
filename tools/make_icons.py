@@ -204,7 +204,15 @@ def icon_post(d):
     poly(d, [(4, 26), (22, 26), (27, 32), (60, 32), (60, 58), (4, 58)], GOLD)
 
 
-ICONS = {'reload': icon_reload, 'post': icon_post, 'softjaws': icon_softjaws, 'help': icon_help, 'rig': icon_rig, 'register': icon_register, 'machine': icon_machine, 'stack': icon_stack,
+def icon_studs(d):
+    # A plate from above with its four stud holes.
+    rect(d, 6, 6, 58, 58, GRAY, r=4)
+    for x, y in ((19, 19), (45, 19), (19, 45), (45, 45)):
+        d.ellipse([(x - 8) * u, (y - 8) * u, (x + 8) * u, (y + 8) * u], fill=BLUE, outline=OUTLINE, width=LW)
+        d.ellipse([(x - 3) * u, (y - 3) * u, (x + 3) * u, (y + 3) * u], fill=OUTLINE)
+
+
+ICONS = {'studs': icon_studs, 'reload': icon_reload, 'post': icon_post, 'softjaws': icon_softjaws, 'help': icon_help, 'rig': icon_rig, 'register': icon_register, 'machine': icon_machine, 'stack': icon_stack,
          'newjob': icon_newjob, 'orient': icon_orient, 'adjuststock': icon_adjuststock, 'library': icon_library,
          'newfrom': icon_newfrom, 'settings': icon_settings}
 

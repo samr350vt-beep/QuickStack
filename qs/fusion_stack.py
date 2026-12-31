@@ -514,13 +514,6 @@ def place_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None, pre
         own = soft and role.startswith('jaw')          # each soft jaw is cut on its own
         occ = _insert(design, urn, role, label, key, copy=preview or own, like=None if own else first.get(urn))
         first.setdefault(urn, occ)
-        if own and key == 'op2' and not preview:       # the only stack Soft Jaws cuts
-            comp = occ.component
-            tbm = adsk.fusion.TemporaryBRepManager.get()
-            try:
-                add_uncut(comp, [tbm.copy(b) for b in comp.bRepBodies if b.isSolid])
-            except Exception as ex:                    # Soft Jaws makes it then
-                trail.step('stack: no uncut copy of {} ({})'.format(label, ex))
         return occ
     if adapter:
         occs['adapter'] = ins(adapter['urn'], 'adapter', adapter['name'])
@@ -552,6 +545,15 @@ def place_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None, pre
                    frames_of(occs['adapter']) if adapter else None)
     if held is not None:
         res = X.place_held(res, held)     # Prep / OP 2: around the block or part where it already is
+
+    if soft and key == 'op2' and not preview:          # the only stack Soft Jaws cuts
+        tbm = adsk.fusion.TemporaryBRepManager.get()
+        for occ in [o for role, o in occs.items() if role.startswith('jaw') and not uncut_bodies(o)]:
+            comp = occ.component
+            try:
+                add_uncut(comp, [tbm.copy(b) for b in comp.bRepBodies if b.isSolid])
+            except Exception as ex:                    # Soft Jaws makes it then
+                trail.step('stack: no uncut copy of {} ({})'.format(comp.name, ex))
 
     want = {role: res['occ'][role] for role in occs}
     if held is None and not preview:                   # OP 1: the stock, with the part in it

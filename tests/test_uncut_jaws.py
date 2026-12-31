@@ -113,6 +113,12 @@ class KeptBeforeTheCut(FusionStandIn):
     def test_one_already_there_stays(self):
         self.assertIsNone(self.keep([body('Normal'), body(SJ.UNCUT_BODY)], NS(name='Blank'), False))
 
+    def test_build_makes_it_once_every_piece_is_in(self):
+        """However the jaws came in: one by one, or together from a file."""
+        src = inspect.getsource(self.load('fusion_stack').place_stack)
+        self.assertGreater(src.index('add_uncut('), src.rindex('= ins('))
+        self.assertLess(src.index('add_uncut('), src.index('_put(design'))
+
     def test_made_before_cutting(self):
         src = inspect.getsource(self.load('fusion_softjaw')._Controller.execute)
         self.assertLess(src.index('_keep_uncut('), src.index('cut_jaws('))

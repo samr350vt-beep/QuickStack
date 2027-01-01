@@ -325,6 +325,13 @@ def uncut_bodies(occ):
     return [b for b in occ.bRepBodies if SJ.is_uncut(b.name)]
 
 
+def split_jaw(bodies):
+    """A soft jaw's bodies as (the jaw itself, the bolts and pins modelled with it), without its uncut copy."""
+    bodies = [b for b in bodies if b.isSolid and not SJ.is_uncut(b.name)]
+    jaw = SJ.jaw_parts([b.volume for b in bodies])
+    return [bodies[k] for k in jaw], [b for k, b in enumerate(bodies) if k not in jaw]
+
+
 def _insert_local(design, group, df, urn, label):
     """Fixture made local to the job: a copy of its bodies and FM_ origins (from this computer's
     offline copy when current). Falls back to insert + break link."""
@@ -565,7 +572,7 @@ def place_stack(design, lib, stack, stock_w, drop=0.0, key='op1', held=None, pre
         for occ in [o for role, o in occs.items() if role.startswith('jaw') and not uncut_bodies(o)]:
             comp = occ.component
             try:
-                add_uncut(comp, [tbm.copy(b) for b in comp.bRepBodies if b.isSolid])
+                add_uncut(comp, [tbm.copy(b) for b in split_jaw(comp.bRepBodies)[0]])
             except Exception as ex:                    # Soft Jaws makes it then
                 trail.step('stack: no uncut copy of {} ({})'.format(comp.name, ex))
 

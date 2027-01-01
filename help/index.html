@@ -386,6 +386,7 @@
           <li>Where the part is wider lower down (a flange below a narrow middle), the pocket is that wide all the way up, so the part drops in. The jaws hold it by the wide part.</li>
           <li>A relief at every sharp corner, and any part corner tighter than the end mill.</li>
           <li>Holes in the part are ignored, so no bosses are left in the jaw.</li>
+          <li>Bolts or pins modelled in the jaw's file are left as they are. The OP2 Softjaws setup gets them as fixtures. If the pocket would run into them, or into the vise, the message after the cut warns you.</li>
           <li>A part that's hollow underneath sits on its rim.</li>
         </ul>
         <p>Run Soft Jaws again to change anything.</p>
@@ -928,6 +929,7 @@
   <tr><td>⚠ ...so the part sits on another level</td><td>The biggest flat face in the jaws is mostly over the jaw gap, so <i>Automatic</i> used another level. To use the biggest face, run <a href="#softjaws">Soft Jaws</a> again with a smaller jaw gap, or pick it in <b>Part sits and locates on</b>.</td></tr>
   <tr><td>⚠ The level you picked before isn't in the jaws any more</td><td>The part or its depth changed. Run <a href="#softjaws">Soft Jaws</a> again and pick the level in <b>Part sits and locates on</b>.</td></tr>
   <tr><td>⚠ OP2 Softjaws: its WCS changes to OP 2's</td><td>The jaws are now cut from the same zero and offset as OP 2. Generate and post <b>OP2 Softjaws</b> again, and don't run a program posted before.</td></tr>
+  <tr><td>⚠ The pocket runs into ...</td><td>Don't cut the jaws like that: the cutter would hit what it names (a bolt in the jaw, the vise or a jaw carrier). Run <a href="#softjaws">Soft Jaws</a> again with less <b>Part depth in the jaws</b>, or use jaws or bolts that leave more room.</td></tr>
   <tr><td>⚠ The level you picked has a wall only ... tall</td><td>That short wall is all the jaws hold. Pick another level, or make sure it's enough for the cuts in OP 2.</td></tr>
   <tr><td>⚠ No clearance around the part's level</td><td>Fusion couldn't widen that outline, so that level is cut to the part's exact size. Open up that wall a little by hand, in the jaw or in the toolpath.</td></tr>
   <tr><td>⚠ Stock is a box around the jaws</td><td>QuickStack has no copy of these soft jaws from before they were cut, so the <b>OP2 Softjaws</b> stock is a plain box. The toolpaths still work, but cut a little extra air. To use the uncut jaws, go online and run <a href="#softjaws-setup">Soft Jaws</a> again.</td></tr>

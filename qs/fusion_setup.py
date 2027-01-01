@@ -1086,8 +1086,9 @@ def _previous_stock(setup, notes):
         notes.append('Stock from preceding setup: ' + err)
 
 
-def _fixtures(setup, fixtures, notes):
-    bodies = [b for occ in fixtures for b in _bodies(occ)]
+def _fixtures(setup, fixtures, notes, more=()):
+    """Fixtures = all bodies of these occurrences, and the bodies in `more`."""
+    bodies = [b for occ in fixtures for b in _bodies(occ)] + list(more)
     trail.step('setups: {} fixture bodies found: {}'.format(setup.name, len(bodies)))
     try:
         on = setup.fixtureEnabled
@@ -1872,11 +1873,11 @@ def _softjaws_to_new(design):
         shown = group.isLightBulbOn
         group.isLightBulbOn = True                       # in a hidden stack no jaw counts as visible
         try:
-            err = _assign(setup, 'models', ['job_model'], [b for o in jaws for b in _bodies(o) if b.isVisible],
-                          compare=False)
+            jaw_bodies, bolts = _jaw_bodies(jaws)
+            err = _assign(setup, 'models', ['job_model'], jaw_bodies, compare=False)
             if err:
                 notes.append(err)
-            _fixtures(setup, rest, notes)
+            _fixtures(setup, rest, notes, bolts)
             _repoint_wcs(setup, [group], notes)
             if _our_jaw_stock(setup):
                 _jaw_stock(setup, jaws, notes)
@@ -1894,6 +1895,13 @@ def _jaws_and_rest(group):
         a = native.attributes.itemByName(fusion_stack.ATTR, fusion_stack.ROLE_ATTR)
         (jaws if a and a.value.startswith('jaw') else rest).append(native.createForAssemblyContext(group))
     return jaws, rest
+
+
+def _jaw_bodies(jaws):
+    """What shows in these soft jaws: (the jaws to cut, the bolts and pins in them)."""
+    from . import fusion_stack
+    split = [fusion_stack.split_jaw([b for b in _bodies(o) if b.isVisible]) for o in jaws]
+    return [b for jaw, _ in split for b in jaw], [b for _, bolts in split for b in bolts]
 
 
 def softjaw_setup_after_build(design, soft, zero=None):
@@ -2013,7 +2021,7 @@ def build_softjaw_setup(design, zero=None, cut=True):
     jaws, rest = _jaws_and_rest(group)
     shown = group.isLightBulbOn
     group.isLightBulbOn = True                       # in a hidden stack no jaw counts as visible
-    jaw_bodies = [b for o in jaws for b in _bodies(o) if b.isVisible]
+    jaw_bodies, bolts = _jaw_bodies(jaws)
     if not jaw_bodies:
         group.isLightBulbOn = shown
         return ['OP2 Softjaws: no soft jaw bodies found in the OP 2 stack.']
@@ -2045,9 +2053,9 @@ def build_softjaw_setup(design, zero=None, cut=True):
         notes.append('WCS: {}, so it\'s on the top center of the jaws. Pick its work offset yourself.'.format(
             'the zero on the plate could not be used' if zero else 'OP 2\'s zero is on the part'))
         _wcs(setup, 'model', True, notes, design.rootComponent, flip_x=True)
-    if rest:
+    if rest or bolts:
         trail.step('softjaw setup: fixtures')
-        _fixtures(setup, rest, notes)
+        _fixtures(setup, rest, notes, bolts)
     if op2 is not None:
         try:
             if op2.machine is not None:

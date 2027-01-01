@@ -274,6 +274,31 @@ class OneLevelTests(unittest.TestCase):
         self.assertEqual(S.start_depth({}, 0.0), (.635, None))
         self.assertEqual(S.start_depth(None, 1.27), (1.905, None))
 
+    def test_bolts_in_the_jaw_file_are_not_jaws(self):
+        self.assertEqual(S.jaw_parts([307.853, 4.037, 4.037]), [0])       # a KSC3 125 soft jaw with its two bolts
+        self.assertEqual(S.jaw_parts([4.037, 291.559, 4.037]), [1])
+        self.assertEqual(S.jaw_parts([150.0, 140.0]), [0, 1])             # a jaw in two halves
+        self.assertEqual(S.jaw_parts([]), [])
+
+    def test_what_the_pocket_runs_into(self):
+        fmt = lambda cm: '{:.2f} cm'.format(cm)
+        self.assertIsNone(S.hit_note([], fmt))
+        bolt, carrier = 'a bolt or pin in the soft jaws', 'Jaw Carrier'
+        note = S.hit_note([(carrier, 4.57), (bolt, 2.3), (bolt, 2.154)], fmt)
+        self.assertIn('runs into a bolt or pin in the soft jaws (2.15 cm below the jaw top) and Jaw Carrier (4.57 cm '
+                      'below the jaw top).', note)
+
+    def test_body_found_by_shape_not_name(self):
+        jaw, one, two = ((-6.35, -3.3, -4.14, 6.35, 2.79, .43), (1.7, -.8, -1.99, 3.3, .8, 2.01),
+                         (-3.3, -.8, -1.99, -1.7, .8, 2.01))
+        file = [('Normal', jaw, 307.853), ('Body1', one, 4.037), ('Body2', two, 4.037)]
+        self.assertEqual(S.find_body(file, ('Body1', jaw, 307.853)), 0)   # named like a bolt: the bolt was replaced
+        self.assertEqual(S.find_body(file, ('Normal', two, 4.037)), 2)
+        self.assertEqual(S.find_body(file + [('Cut', jaw, 291.559)], ('x', jaw, 291.6)), 3)
+        self.assertEqual(S.find_body(file, ('Body2', (0,) * 6, 1.0)), 2)
+        self.assertIsNone(S.find_body(file + [('Body2', one, 1.0)], ('Body2', (0,) * 6, 1.0)))    # can't tell: don't guess
+        self.assertEqual(S.find_body(file[:1], ('x', (0,) * 6, 1.0)), 0)
+
     def test_jaw_gap(self):
         self.assertEqual(S.jaw_gap([(-6.2, -.127), (.127, 6.2)]), (-.127, .127))
         self.assertIsNone(S.jaw_gap([(-1, 1)]))

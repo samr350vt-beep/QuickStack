@@ -853,6 +853,14 @@ class SoftJawSetupAtBuild(FusionStandIn):
         self.assertEqual(self.build(False, kept=True, waiting=True, ops=2, same_stack=False), (False, False))
 
 
+class BoltsInTheJawFile(FusionStandIn):
+    def test_only_the_jaw_is_cut(self):
+        B = lambda name, volume: types.SimpleNamespace(name=name, volume=volume, isSolid=True)
+        bodies = [B('Normal', 307.9), B('Body1', 4.0), B('Body2', 4.0), B('Uncut jaw (stock)', 307.9)]
+        jaw, bolts = self.load('fusion_stack').split_jaw(bodies)
+        self.assertEqual(([b.name for b in jaw], [b.name for b in bolts]), (['Normal'], ['Body1', 'Body2']))
+
+
 class SoftJawSetupFollowsOp2(FusionStandIn):
     JAW_TOP = {'wcs_orientation_mode': 'axesZX', 'wcs_origin_mode': 'modelPoint', 'wcs_origin_boxPoint': 'top center',
                'job_workOffset': '1'}

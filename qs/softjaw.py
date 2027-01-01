@@ -35,6 +35,37 @@ def is_uncut(name):
     return (name or '').startswith(UNCUT_BODY)
 
 
+def jaw_parts(volumes):
+    """Indexes of the bodies in a soft jaw's file that are the jaw itself. A much smaller one is a bolt or a pin."""
+    return [k for k, v in enumerate(volumes) if v >= max(volumes) / 4.0]
+
+
+def hit_note(hits, fmt):
+    """The warning for what the pocket runs into, or None. hits: [(what, how far below the jaw top)]."""
+    first = {}
+    for what, depth in hits:
+        first[what] = min(depth, first.get(what, depth))
+    if not first:
+        return None
+    return ('⚠ The pocket runs into {}. Don\'t cut the jaws like this: the cutter would hit. Use less part depth, or '
+            'move what\'s in the way.'.format(' and '.join('{} ({} below the jaw top)'.format(what, fmt(first[what]))
+                                                          for what in sorted(first, key=first.get))))
+
+
+def find_body(bodies, want, tol=1e-3):
+    """Index of `want` among the same bodies read another way, or None. Each is (name, box as 6 numbers, volume).
+    By shape: with Manufacture open Fusion can show a body under another one's name while its base feature is
+    edited, so a name is only used when no shape matches, and only one body has it."""
+    if len(bodies) == 1:
+        return 0
+    name, box, volume = want
+    near = [k for k, b in enumerate(bodies) if all(abs(p - q) < tol for p, q in zip(b[1], box))]
+    if near:
+        return min(near, key=lambda k: abs(bodies[k][2] - volume))
+    named = [k for k, b in enumerate(bodies) if b[0] == name]
+    return named[0] if len(named) == 1 else None
+
+
 def auto_gap(width, clamp=None, step=0.127, unsure=False):
     """Jaw gap (cm) to cut soft jaws at, for a part `width` across the jaws: about half the part,
     rounded down to `step`, so each jaw reaches a quarter of the way under it. Kept inside the

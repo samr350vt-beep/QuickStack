@@ -402,6 +402,39 @@ def _reach(jaw_list, held):
     return None if gap is None else lambda polys: SJ.reach_into(polys, y, gap)
 
 
+def _in_the_way(group):
+    """What the pocket mustn't touch in the OP 2 stack: [(name, body)]. Everything that shows but the jaws themselves."""
+    from . import fusion_setup
+    jaws, rest = fusion_setup._jaws_and_rest(group)
+    return ([('a bolt or pin in the soft jaws', b) for b in fusion_setup._jaw_bodies(jaws)[1]] +
+            [(o.component.name, b) for o in rest for b in fusion_setup._bodies(o) if b.isVisible])
+
+
+def _hits(tbm, cutters, things, sgn, jaw_top, jaw_end):
+    """[(name, how far below the jaw top)] of the things the cutters run into. jaw_end: world Z the cut really stops
+    at, when the cutters go on past it (right through, for parallels), else None."""
+    P, V = adsk.core.Point3D.create, adsk.core.Vector3D.create
+    both = adsk.fusion.BooleanTypes.IntersectionBooleanType
+    out = []
+    for c in cutters:
+        c = tbm.copy(c)
+        if jaw_end is not None:
+            lo, hi = c.boundingBox.minPoint, c.boundingBox.maxPoint
+            tbm.booleanOperation(c, tbm.createBox(adsk.core.OrientedBoundingBox3D.create(
+                P((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0, (jaw_top + jaw_end) / 2.0), V(1, 0, 0), V(0, 1, 0),
+                hi.x - lo.x + 1.0, hi.y - lo.y + 1.0, abs(jaw_end - jaw_top))), both)
+        for name, body in things:
+            if not c.boundingBox.intersects(body.boundingBox):
+                continue
+            shared = tbm.copy(c)
+            if not tbm.booleanOperation(shared, tbm.copy(body), both):
+                raise RuntimeError('could not compare the pocket with {}'.format(name))
+            if shared.faces.count and shared.volume > 1e-4:     # more than touching
+                box = shared.boundingBox
+                out.append((name, max(0.0, sgn * ((box.minPoint.z if sgn > 0 else box.maxPoint.z) - jaw_top))))
+    return out
+
+
 # ------------------------------------------------------------------ the cut
 
 RELIEF_TIP = ('End mill size: a circle the size of the relief end mill at each sharp corner.\n'
@@ -411,8 +444,9 @@ RELIEF_TIP = ('End mill size: a circle the size of the relief end mill at each s
 
 def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, fillet_r=0.0254, corner_cl=0.0254,
              blank=None, relief_style=SJ.RELIEF_MILL, radial=SJ.LEVEL_CLEAR,
-             axial=SJ.LEVEL_CLEAR, pick=None):
+             axial=SJ.LEVEL_CLEAR, pick=None, things=()):
     """Cut the pocket into the jaw bodies. radial, axial: room around and under the levels the part doesn't sit on.
+    things: what the pocket mustn't run into (_in_the_way).
     pick: the level it does sit on (softjaw.Level.below), None for automatic. Returns (reliefs made, notes)."""
     root = design.rootComponent
     notes = []
@@ -626,6 +660,17 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, fillet_r=0.0254, cor
     # crosses components, which Fusion's Combine refused to do here.
     jaws_cut = 0
     if cutters:
+        try:
+            hit = SJ.hit_note(_hits(tbm, cutters, things, sgn, jaw_top, None if rest == REST_FLOOR else (
+                jz_hi if sgn > 0 else jz_lo)), lambda cm: _L(design, cm))
+        except Exception as ex:
+            from . import fusion_setup
+            fusion_setup.clear_api_error()
+            trail.step('soft jaws: pocket not checked against the stack ({})'.format(ex))
+            hit = ('⚠ QuickStack could not check whether the pocket runs into the bolts or the vise. Look at it '
+                   'before you cut the jaws.')
+        if hit:
+            notes.insert(0, hit)
         tbm = adsk.fusion.TemporaryBRepManager.get()
         for jb in jaw_list:
             try:
@@ -751,6 +796,7 @@ def _cut_jaw(tbm, jaw_proxy, cutters, cusps=(), fillet_r=0.0, bone_r=0.1, notes=
                     f.deleteMe()
                 except Exception:
                     pass
+        shape = _shape(native)
         try:
             owner.startEdit()
             # updateBody wants the base feature's SOURCE body: per the API docs, those are what the
@@ -766,7 +812,8 @@ def _cut_jaw(tbm, jaw_proxy, cutters, cusps=(), fillet_r=0.0, bone_r=0.1, notes=
                     cands = []
                 if cands:
                     break
-            src = next((b for b in cands if b.name == native.name), None) or (cands[0] if len(cands) == 1 else None)
+            at = SJ.find_body([_shape(b) for b in cands], shape) if cands else None
+            src = None if at is None else cands[at]
             if src is None:
                 raise RuntimeError('no matching source body ({} in the feature)'.format(len(cands)))
             if owner.updateBody(src, result) is False:
@@ -875,6 +922,12 @@ def _owning_base_feature(comp, body):
     return feats[0] if len(feats) == 1 else None
 
 
+def _shape(body):
+    """What softjaw.find_body compares."""
+    lo, hi = body.boundingBox.minPoint, body.boundingBox.maxPoint
+    return body.name, (lo.x, lo.y, lo.z, hi.x, hi.y, hi.z), body.volume
+
+
 def _same_box(a, b, tol=1e-3):
     try:
         ba, bb = a.boundingBox, b.boundingBox
@@ -926,13 +979,9 @@ def _keep_uncut(jaw_list, blank, cut_before):
 
 def _fresh_jaws(jaw_list):
     """Jaw bodies as they are now (the cut replaced each body), for the volume check."""
-    out = []
-    for jb in jaw_list:
-        occ = jb.assemblyContext
-        if occ is None:
-            continue
-        out.extend(b for b in occ.bRepBodies if b.isSolid and b.isVisible and not SJ.is_uncut(b.name))
-    return out
+    from . import fusion_stack
+    occs = {jb.assemblyContext.fullPathName: jb.assemblyContext for jb in jaw_list if jb.assemblyContext is not None}
+    return [b for occ in occs.values() for b in fusion_stack.split_jaw(occ.bRepBodies)[0] if b.isVisible]
 
 
 def _volume(bodies):
@@ -1250,9 +1299,8 @@ class _Controller(object):
                 except Exception:
                     pass
                 proxy = occ.createForAssemblyContext(group)
-                for b in proxy.bRepBodies:
-                    if not SJ.is_uncut(b.name):
-                        jaws.add(b)
+                for b in fusion_stack.split_jaw(proxy.bRepBodies)[0]:
+                    jaws.add(b)
         if jaws.count == 0:
             fusion_move.release(self.design, 'op2')
             fusion_move.forget(self.design, 'op2')
@@ -1285,7 +1333,7 @@ class _Controller(object):
             trail.step('soft jaws: uncut copies not made ({})'.format(ex))
         made, notes, jaws_cut, jaw_total = cut_jaws(self.design, jaws, self.held, depth, rest, tool,
                                                     fillet, corner_cl, blank=blank, relief_style=style,
-                                                    radial=radial, axial=axial, pick=self.pick)
+                                                    radial=radial, axial=axial, pick=self.pick, things=_in_the_way(group))
         link_notes = self._link(opening, held, shift)
         replaced = any(n.startswith(_REPLACED) for n in notes)
         notes = link_notes + [n for n in notes if not n.startswith(_REPLACED)]

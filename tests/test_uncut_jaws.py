@@ -122,7 +122,7 @@ class KeptBeforeTheCut(FusionStandIn):
     def test_made_before_cutting(self):
         src = inspect.getsource(self.load('fusion_softjaw')._Controller.execute)
         self.assertLess(src.index('_keep_uncut('), src.index('cut_jaws('))
-        self.assertIn('if not SJ.is_uncut(b.name)', src)             # the copy itself is never cut
+        self.assertIn('split_jaw(', src)             # the copy itself is never cut
 
 
 if __name__ == '__main__':

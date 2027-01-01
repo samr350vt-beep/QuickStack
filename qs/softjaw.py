@@ -372,6 +372,7 @@ LEVEL_CLEAR = 0.0254  # cm (.010"): room around and under the levels the part do
 MIN_WALL = 0.254      # cm (.100"): a sitting level with a shorter wall than this can't hold the part by itself
 LEDGE = 0.0127        # cm (.005"): a step narrower than this doesn't start a new level (a chamfer, a fillet)
 EDGE = 0.001          # cm: how far inside a change of shape the part is sliced (right on it is ambiguous)
+LOOKS = 3             # evenly spaced looks at the part besides every change of shape, for free-form walls that bulge
 FIT = 0.0005          # cm: an outline this close to another one's wall counts as on it
 
 

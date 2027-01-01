@@ -85,7 +85,7 @@ class Help(unittest.TestCase):
         for label in ('Jaw gap', 'Jaw cut', 'Sits on', 'Last X along', 'Range above is for', 'Each jaw gets (mm)',
                       'Table Top Center', 'Model Top Center',
                       'Yes, after Build', "No, I'll click Generate", 'Save fixtures for offline',
-                      'Part depth in the jaws', 'Jaw gap when cutting', 'Sections through the depth',
+                      'Part depth in the jaws', 'Jaw gap when cutting',
                       'Check fit after saving', 'Show in 3D after saving', 'Picture from this view',
                       'Relative size box', 'Fixed size box', 'From solid', 'Jaws mount on'):
             self.assertIn(label, code, 'renamed in the add-in: change the help too')

@@ -409,7 +409,7 @@ RELIEF_TIP = ('End mill size: a circle the size of the relief end mill at each s
               'square corner it\'s smaller, so more of the wall is left to hold the part. Drill the holes first.')
 
 
-def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0.0254, corner_cl=0.0254,
+def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, fillet_r=0.0254, corner_cl=0.0254,
              blank=None, relief_style=SJ.RELIEF_MILL, radial=SJ.LEVEL_CLEAR,
              axial=SJ.LEVEL_CLEAR, pick=None):
     """Cut the pocket into the jaw bodies. radial, axial: room around and under the levels the part doesn't sit on.
@@ -445,7 +445,7 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0
     d_main, d_tip = sgn * (z_main - jaw_top), sgn * (tip - jaw_top)
     try:
         copies = _copies(bodies)
-        plan = SJ.levels(d_main, d_tip, slices, clearance=axial, changes=[sgn * (z - jaw_top) for z in _change_heights(copies)])
+        plan = SJ.levels(d_main, d_tip, SJ.LOOKS, clearance=axial, changes=[sgn * (z - jaw_top) for z in _change_heights(copies)])
     except ValueError as ex:
         raise RuntimeError(str(ex))
     looked = len(plan)
@@ -1050,9 +1050,6 @@ class _Controller(object):
         V('opening', 'Jaw gap when cutting', self.gap).tooltip = (
             'How far apart the jaws sit when the pocket is cut. Starts at Build Job\'s Jaw gap; a change here is '
             'saved there too.')
-        i.addIntegerSpinnerCommandInput('slices', 'Sections through the depth', 1, 9, 1, self.saved.get('slices', 3)).tooltip = (
-            'QuickStack always looks at the part wherever its shape changes. This adds evenly spaced looks in '
-            'between, for a part with curved sides.')
         info = ('Stack: {} · jaws: {}. Zero clearance at the level the part sits on; reliefs at its sharp corners.'
                 .format(self.stack['name'], self.jaw['name']))
         _fit_rows(i.addTextBoxCommandInput('info', '', info, 3, True), info, INFO_CHARS)
@@ -1183,7 +1180,7 @@ class _Controller(object):
         self.clear_preview()
         i = self.inputs
         depth, tool = i.itemById('depth').value, i.itemById('tool').value
-        opening, slices = i.itemById('opening').value, i.itemById('slices').value
+        opening = i.itemById('opening').value
         rest = i.itemById('rest').selectedItem.name
         um = self.design.unitsManager
         err, gap_warning = 'Enter a jaw gap bigger than 0.', None
@@ -1286,7 +1283,7 @@ class _Controller(object):
         except Exception as ex:                       # the setup says so: its stock is a box then
             fusion_setup.clear_api_error()
             trail.step('soft jaws: uncut copies not made ({})'.format(ex))
-        made, notes, jaws_cut, jaw_total = cut_jaws(self.design, jaws, self.held, depth, rest, tool, slices,
+        made, notes, jaws_cut, jaw_total = cut_jaws(self.design, jaws, self.held, depth, rest, tool,
                                                     fillet, corner_cl, blank=blank, relief_style=style,
                                                     radial=radial, axial=axial, pick=self.pick)
         link_notes = self._link(opening, held, shift)
@@ -1301,7 +1298,7 @@ class _Controller(object):
         job['softjaw'] = {'tip_depth_cm': depth, 'rest': rest, 'tool_cm': tool, 'opening_cm': opening,
                           'fillet_cm': fillet, 'corner_cl_cm': corner_cl, 'relief_style': style,
                           'radial_cm': radial, 'axial_cm': axial, 'sits_below_cm': self.pick,
-                          'slices': slices, 'cut_shift': list(shift or (0.0, 0.0, 0.0))}
+                          'cut_shift': list(shift or (0.0, 0.0, 0.0))}
         # Orient must see the gap the jaws are really at, or its next run would move them off their cut.
         job['op2_gap'], job['op2_gap_set'] = opening, True
         self.design.attributes.add(ATTR, 'extra_widths', json.dumps(dict(_widths(self.design), op2=opening)))

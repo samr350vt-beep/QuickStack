@@ -147,6 +147,143 @@ class ShapeChangeTests(unittest.TestCase):
         self.assertEqual(S.needed([([], 1.0), ([rect(0, 0, 1, 1)], 1.0)]), [0, 1])
 
 
+class OneLevelTests(unittest.TestCase):
+    """The part sits and locates on one level; the others get clearance."""
+    CL = 0.0254
+    # "QS Test 6" (cm): a 4.5 x 1.6 in plate, a 2 x 1 in block on it and a 1 x .3 in boss on that.
+    PLATE, BLOCK, BOSS = rect(-5.715, -2.032, 5.715, 2.032), rect(-2.54, -1.27, 2.54, 1.27), rect(-1.27, -.381, 1.27, .381)
+
+    def run_it(self, steps, d_main, reach=None, slices=3, cl=CL, pick=None):
+        """steps: [(outlines, ends at)]. Returns what's really cut {name index: (floor, sits)} and one_level's rest."""
+        tip = steps[-1][1]
+        plan = S.levels(d_main, tip, slices, clearance=cl, changes=[e for _, e in steps])
+        polys = [next(o for o, e in steps if d < e) for d, _ in plan]
+        self.got = S.one_level(plan, polys, d_main, tip, cl, reach, pick)
+        self.levels = S.level_list(plan, polys, d_main, tip, reach)
+        out, sit, got, on_main = self.got[:4]
+        cut = {}
+        for i in S.needed([(p, f) for p, (_, f, _) in zip(polys, out)]):
+            k = [o for o, _ in steps].index(polys[i])
+            if out[i][1] > cut.get(k, (0, 0))[0]:
+                cut[k] = (round(out[i][1], 5), out[i][2])
+        return cut, sit, got, on_main
+
+    def across_x(self, half_gap):
+        return lambda polys: S.reach_into(polys, (1.0, 0.0), (-half_gap, half_gap))
+
+    def test_real_part_sits_on_the_plate(self):
+        steps = [([self.PLATE], .635), ([self.BLOCK], 1.27), ([self.BOSS], 1.905)]
+        cut, sit, got, on_main = self.run_it(steps, .635, self.across_x(.127))
+        self.assertEqual(cut, {0: (.635, True), 1: (1.2954, False), 2: (1.9304, False)})
+        self.assertAlmostEqual(sit, .635)
+        self.assertAlmostEqual(got, 5.715 - .127)
+        self.assertTrue(on_main)
+
+    def test_wide_level_above_the_resting_face_gets_clearance(self):
+        steps = [([self.PLATE], .3), ([self.BLOCK], 1.0)]
+        cut, sit, _, on_main = self.run_it(steps, 1.0, self.across_x(.5))
+        self.assertEqual(cut, {0: (.3254, False), 1: (1.0, True)})
+        self.assertTrue(on_main)
+
+    def test_resting_face_over_the_gap_goes_to_a_level_the_jaws_can_hold(self):
+        steps = [([self.PLATE], .3), ([self.BLOCK], 1.0)]
+        cut, sit, _, on_main = self.run_it(steps, 1.0, self.across_x(3.0))
+        self.assertEqual(cut, {0: (.3, True), 1: (1.0254, False)})
+        self.assertAlmostEqual(sit, .3)
+        self.assertFalse(on_main)
+
+    def test_nothing_reaches_the_jaws(self):
+        _, _, got, on_main = self.run_it([([self.BLOCK], 1.0)], 1.0, self.across_x(3.0))
+        self.assertLess(got, 0)
+        self.assertTrue(on_main)
+
+    def test_hollow_underside_sits_on_its_rim(self):
+        # Outlines fill holes, so the rim looks like the body. Clearance under it would leave it on nothing.
+        cut, sit, _, _ = self.run_it([([self.PLATE], 1.5)], 1.0)
+        self.assertEqual(cut, {0: (1.5, True)})
+        self.assertAlmostEqual(sit, 1.5)
+
+    def test_flange_below_a_neck_is_one_level(self):
+        cut, _, _, _ = self.run_it([([self.BLOCK], .5), ([self.PLATE], 1.0)], 1.0)
+        self.assertEqual(cut, {1: (1.0, True)})
+
+    def test_chamfered_bottom_edge_still_locates(self):
+        # The wall above a chamfer is the same level: it must stay at zero.
+        plan = S.levels(1.0, 1.0, 3, changes=[.95])
+        polys = [[rect(*(v * (1 - max(0, d - .95) / 2) for v in (-2, -2, 2, 2)))] for d, _ in plan]
+        out = S.one_level(plan, polys, 1.0, 1.0, self.CL).plan
+        self.assertTrue(all(s and f == 1.0 for _, f, s in out))
+
+    def test_short_wall_gets_help_from_the_level_above(self):
+        # A .053" shoulder under a tall wall: the jaws must still hold the part by the tall wall.
+        cut, sit, _, on_main = self.run_it([([self.PLATE], .5), ([self.BLOCK], .635)], .635)
+        self.assertEqual(cut, {0: (.635, True)})
+        self.assertTrue(on_main)
+        cut, _, _, _ = self.run_it([([self.PLATE], .5), ([self.BLOCK], .754)], .754)     # .100" is enough
+        self.assertEqual(cut, {0: (.5254, False), 1: (.754, True)})
+
+    def test_zero_clearance(self):
+        cut, _, _, _ = self.run_it([([self.PLATE], .635), ([self.BLOCK], 1.27)], .635, cl=0.0)
+        self.assertEqual(cut, {0: (.635, True), 1: (1.27, False)})
+
+    REAL = property(lambda self: [([self.PLATE], .635), ([self.BLOCK], 1.27), ([self.BOSS], 1.905)])
+
+    def test_levels_to_pick_from(self):
+        self.run_it(self.REAL, .635, self.across_x(.127))
+        self.assertEqual([(round(v.depth, 4), round(v.below, 4), v.sits) for v in self.levels],
+                         [(.635, -1.27, True), (1.27, -.635, False), (1.905, 0.0, False)])
+        self.assertEqual(self.levels[1].outlines, [self.BLOCK])
+        self.assertAlmostEqual(self.levels[2].reach, 1.27 - .127)
+
+    def test_picked_level_is_the_only_one_to_size(self):
+        cut, sit, _, on_main = self.run_it(self.REAL, .635, self.across_x(.127), pick=-.635)
+        self.assertEqual(cut, {0: (.6604, False), 1: (1.27, True), 2: (1.9304, False)})
+        self.assertFalse(on_main)
+        self.assertFalse(self.got.missing)
+        self.assertAlmostEqual(self.got.wall, .635)
+
+    def test_pick_stays_with_the_part_when_the_depth_changes(self):
+        deeper = [([self.PLATE], .9), ([self.BLOCK], 1.535), ([self.BOSS], 2.17)]
+        self.assertAlmostEqual(self.run_it(deeper, .9, pick=0.0)[1], 2.17)
+
+    def test_picked_level_with_a_short_wall_is_left_as_picked(self):
+        cut, _, _, _ = self.run_it([([self.PLATE], .5), ([self.BLOCK], .635)], .635, pick=0.0)
+        self.assertEqual(cut, {0: (.5254, False), 1: (.635, True)})
+        self.assertAlmostEqual(self.got.wall, .135)              # so Soft Jaws can warn
+
+    def test_picked_level_over_the_gap_is_kept_and_its_reach_told(self):
+        cut, sit, got, _ = self.run_it(self.REAL, .635, self.across_x(2.0), pick=0.0)
+        self.assertAlmostEqual(sit, 1.905)
+        self.assertLess(got, 0)
+
+    def test_pick_that_is_gone_goes_back_to_automatic(self):
+        cut, sit, _, _ = self.run_it(self.REAL, .635, pick=.3)
+        self.assertAlmostEqual(sit, .635)
+        self.assertTrue(self.got.missing)
+
+    def test_level_cut_away_by_a_deeper_one_is_not_offered(self):
+        self.run_it([([self.BLOCK], .5), ([self.BOSS], .9), ([self.PLATE], 1.4)], 1.4)
+        self.assertEqual([round(v.depth, 4) for v in self.levels], [1.4])
+
+    def test_depth_covers_every_step(self):
+        """"QS Test 7" (cm): .25 in was the plate only, and its two steps went on to .75 in."""
+        self.assertEqual(S.start_depth({'tip_depth_cm': .635, 'sits_below_cm': -.635}, 1.27), (.635, -.635))
+        old, pick = S.start_depth({'depth_cm': .635, 'sits_below_cm': .635}, 1.27)
+        self.assertAlmostEqual(old, 1.905)                                # the same place as it was cut at
+        self.assertAlmostEqual(pick, -.635)
+        self.assertEqual(S.start_depth({}, 0.0), (.635, None))
+        self.assertEqual(S.start_depth(None, 1.27), (1.905, None))
+
+    def test_jaw_gap(self):
+        self.assertEqual(S.jaw_gap([(-6.2, -.127), (.127, 6.2)]), (-.127, .127))
+        self.assertIsNone(S.jaw_gap([(-1, 1)]))
+        self.assertIsNone(S.jaw_gap([(-1, 1), (0, 3)]))
+
+    def test_reliefs_only_where_the_part_has_a_corner(self):
+        part, step = ((0, 0), .1, []), ((1, 1), .1, [])
+        self.assertEqual(S.part_corners_only([((.036, .036), .1, []), step], [part], .0254), [((.036, .036), .1, [])])
+
+
 class RestingFaceTests(unittest.TestCase):
     def test_covered_underside_is_not_it(self):
         faces = [(1.19, 0.0), (1.02, 1.0)]                       # the underside is bigger but covered

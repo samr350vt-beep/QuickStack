@@ -2921,6 +2921,10 @@ class OrientController(object):
                         design, soft, fusion_softjaw.cutting_zero(design, self.lib, placed['op2']) if soft else None)
                     if made is not None:
                         res[fusion_setup.SOFTJAW_SETUP_NAME] = made + ['Run Soft Jaws to cut the pocket.']
+                    elif soft:
+                        moved_zero = fusion_softjaw.follow_op2(design, self.lib, placed['op2'])
+                        if moved_zero:
+                            res[fusion_setup.SOFTJAW_SETUP_NAME] = moved_zero
                 except Exception as ex:
                     fusion_setup.clear_api_error()
                     res[fusion_setup.SOFTJAW_SETUP_NAME] = ['Not made: {}. Soft Jaws will make it.'.format(ex)]

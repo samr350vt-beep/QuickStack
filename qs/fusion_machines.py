@@ -10,7 +10,7 @@ import adsk.fusion
 from . import names as nm
 from . import defaults as qd
 from .library import (Library, LibraryError, OP1_WCS, WCS_CHOICES, WCS_LABELS, WORK_OFFSETS, OP1_OFFSET,
-                      SOFTJAW_ZEROS, SOFTJAW_ZERO_JAWS, SOFTJAW_ZERO_OP1, PLATE_WCS_CHOICES,
+                      SOFTJAW_ZEROS, SOFTJAW_ZERO_OP2, SOFTJAW_ZERO_OP1, PLATE_WCS_CHOICES,
                       machine_op1_offset, machine_softjaw_zero, offset_label)
 from .orient import StockRule
 from .fusion_register import library_path, load_config, open_library
@@ -228,9 +228,10 @@ class MachineController(object):
         dd = _wide(i.addDropDownCommandInput('softjaw_zero', '', adsk.core.DropDownStyles.TextListDropDownStyle))
         _fill(dd, [lab for _, lab in SOFTJAW_ZEROS])
         dd.tooltip = ('Where the setup that cuts the soft jaws puts X0 Y0 Z0.\n'
-                      'Top center of the jaws: set it on the jaws each time; pick its offset yourself.\n'
+                      'Same zero and offset as OP 2: you set it once for both. When OP 2\'s zero is on the part, '
+                      'the jaws use their own top center.\n'
                       'Same zero and offset as OP 1: for a zero that stays on the plate. Needs OP 1 WCS set to '
-                      'Zero Point Top Center or Table Top Center.')
+                      'Zero Point Top Center or Table Top Center, else OP 2\'s is used.')
         _label_above(i, 'notes', 'Notes')
         _wide(i.addStringValueInput('notes', '', ''))
         _label_above(i, 'delete', 'Delete this machine')
@@ -298,7 +299,7 @@ class MachineController(object):
         by_label = {lab: k for k, lab in WCS_LABELS.items()}
         wcs = {k: by_label.get(_sel(i, 'wcs_' + k)) for k in ('op1', 'op2')}
         wcs['op1_offset'] = next((n for n, lab in WORK_OFFSETS if lab == _sel(i, 'op1_offset')), OP1_OFFSET)
-        wcs['softjaw'] = next((k for k, lab in SOFTJAW_ZEROS if lab == _sel(i, 'softjaw_zero')), SOFTJAW_ZERO_JAWS)
+        wcs['softjaw'] = next((k for k, lab in SOFTJAW_ZEROS if lab == _sel(i, 'softjaw_zero')), SOFTJAW_ZERO_OP2)
         saved = self.lib.save_machine(i.itemById('name').value, plates, rule,
                                       self._fusion_machine_url(), i.itemById('notes').value,
                                       machine_id=m['id'] if m else None,

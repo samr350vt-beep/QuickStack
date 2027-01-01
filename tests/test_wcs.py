@@ -120,9 +120,19 @@ class Op1OffsetAndSoftjawZero(unittest.TestCase):
     def test_machines_without_them_are_as_before(self):
         for m in (None, {}, {'id': 'x', 'wcs': {'op1': 'pallet'}}):
             self.assertEqual(L.machine_op1_offset(m), 1)
-            self.assertIsNone(L.softjaw_zero({'machine': 'x'}, m))
-        self.assertEqual(L.clean_wcs({'op1': 'pallet', 'op1_offset': 1, 'softjaw': 'jaws'}),
-                         {'op1': 'pallet', 'op2': None})
+        for softjaw in ('jaws', 'op2'):                               # 'jaws': their top center, before 0.59.3
+            self.assertEqual(L.clean_wcs({'op1': 'pallet', 'op1_offset': 1, 'softjaw': softjaw}),
+                             {'op1': 'pallet', 'op2': None})
+
+    def test_softjaw_uses_op2s_zero(self):
+        for m in (None, {}, {'id': 'x', 'wcs': {'op1': 'pallet', 'softjaw': 'jaws'}}):
+            self.assertEqual(L.softjaw_zero({'op2_wcs': 'pallet', 'op2_offset': 2}, m, 1), (L.WCS_PALLET, 2))
+            self.assertEqual(L.softjaw_zero({'op2_wcs': 'plate_top', 'op2_offset': 3}, m, 1), (L.WCS_PLATE_TOP, 3))
+            self.assertEqual(L.softjaw_zero({'op2_wcs': 'pallet', 'op2_offset': 2}, m, 1, None, 4),
+                             (L.WCS_PALLET, 4))                       # set by hand in OP 2's setup
+            self.assertEqual(L.softjaw_zero({'op2_wcs': 'pallet', 'op2_offset': 3}, m, 1, None, 0), (L.WCS_PALLET, 3))
+            for on_part in (L.WCS_MODEL_TOP, L.WCS_MODEL_BOTTOM):     # the part isn't there yet
+                self.assertIsNone(L.softjaw_zero({'op2_wcs': on_part}, m))
 
     def test_bad_values_fall_back(self):
         for bad in (0, 7, 'G55', None):
@@ -149,12 +159,12 @@ class Op1OffsetAndSoftjawZero(unittest.TestCase):
     def test_softjaw_cant_share_a_zero_on_the_part_or_stock(self):
         for op1 in set(L.OP1_WCS) - set(L.PLATE_WCS_CHOICES):
             m = {'id': 'vf2', 'wcs': {'op1': op1, 'op1_offset': 2, 'softjaw': 'op1'}}
-            self.assertIsNone(L.softjaw_zero({'machine': 'vf2'}, m))
+            self.assertEqual(L.softjaw_zero({'machine': 'vf2', 'op2_offset': 3}, m), (L.WCS_PALLET, 3))      # OP 2's
 
     def test_softjaw_follows_op1s_zero_from_settings(self):
         m = {'id': 'vf2', 'wcs': {'op1': None, 'op1_offset': 2, 'softjaw': 'op1'}}
         self.assertEqual(L.softjaw_zero({}, m, None, L.WCS_PLATE_TOP), (L.WCS_PLATE_TOP, 2))
-        self.assertIsNone(L.softjaw_zero({}, m))                      # Settings starts on Model Top Center
+        self.assertEqual(L.softjaw_zero({}, m), (L.WCS_PALLET, 2))    # Settings starts on Model Top Center: OP 2's
 
     def test_orient_starts_op1_on_the_machines(self):
         self.assertEqual(D.op1_offset_start({}, False, self.VF2), 2)

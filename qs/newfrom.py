@@ -46,8 +46,9 @@ def has_parent_ops(seed, slot):
 
 def soft_jaw_settings(seed):
     """The parent's Soft Jaws settings for the new job, without the gap its jaws were cut at: this
-    part's jaws aren't cut yet, and the gap would count as one this job was cut at."""
-    return {k: v for k, v in ((seed or {}).get('softjaw') or {}).items() if k not in ('opening_cm', 'cut_shift')}
+    part's jaws aren't cut yet, and the gap would count as one this job was cut at. Nor the level picked
+    to sit on: that's a place on the parent's part."""
+    return {k: v for k, v in ((seed or {}).get('softjaw') or {}).items() if k not in ('opening_cm', 'cut_shift', 'sits_below_cm')}
 
 
 def build_seed(parent_job, parent_name, keep_orientation, repick, seed_id=None, ops=None):

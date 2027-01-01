@@ -1,7 +1,8 @@
 """Soft jaw pocket rules. No Fusion dependency.
 
-The pocket is the part's outline with zero clearance. The only extra material removed is a relief
-circle at every sharp corner of the part that pushes into the jaw (a convex corner of the part's
+The pocket is the part's outline with zero clearance at the one level the part sits and locates on
+(one_level); the part's other levels get clearance around and under them. Besides that, the only
+extra material removed is a relief circle at every sharp corner of the part that pushes into the jaw (a convex corner of the part's
 outline), so an end mill of the relief size can reach the corner tip: the circle has the tool's
 radius and its centre sits on the corner's bisector, outside the part, one radius from the tip.
 RELIEF_DRILLED sizes the circle to the corner instead: see drilled_circle().
@@ -10,6 +11,7 @@ Loops are lists of segments (start, end, tangent_at_start, tangent_at_end) in 2D
 pointing in the direction of travel from start to end.
 """
 
+import collections
 import math
 
 TOL = 1e-5            # cm, endpoint matching
@@ -264,6 +266,17 @@ def square_drill(tool_d, past):
     return 2.0 * drilled_circle(math.pi / 4.0, tool_d / 2.0, past)[1]
 
 
+def start_depth(saved, past, default=0.635):
+    """(depth, level picked) Soft Jaws opens with. The depth is to the part's lowest point, and a level picked is
+    told by how far above that it ends (Level.below). past: how far the part goes on below its biggest flat face:
+    jaws cut before 0.59.3 had both measured from that face ('depth_cm'), and keep the part where it was."""
+    saved = saved or {}
+    pick = saved.get('sits_below_cm')
+    if 'tip_depth_cm' in saved:
+        return saved['tip_depth_cm'], pick
+    return saved.get('depth_cm', default) + past, None if pick is None else pick - past
+
+
 def start_style(saved, default):
     """The relief style Soft Jaws opens with: this job's, else the default. Jaws cut before there was a
     choice were cut with RELIEF_MILL and keep it."""
@@ -355,6 +368,9 @@ def relief_radius(tool_d, room=0.0102):
     return (tool_d + room) / 2.0
 
 
+LEVEL_CLEAR = 0.0254  # cm (.010"): room around and under the levels the part doesn't sit on
+MIN_WALL = 0.254      # cm (.100"): a sitting level with a shorter wall than this can't hold the part by itself
+LEDGE = 0.0127        # cm (.005"): a step narrower than this doesn't start a new level (a chamfer, a fillet)
 EDGE = 0.001          # cm: how far inside a change of shape the part is sliced (right on it is ambiguous)
 FIT = 0.0005          # cm: an outline this close to another one's wall counts as on it
 
@@ -440,6 +456,120 @@ def needed(sections):
         keep.append(i)
         cut += polys
     return sorted(keep)
+
+
+def _part_levels(plan, polys, d_tip):
+    """The part's levels, from the jaw top down: [(first section, last section, depth it ends at)].
+    A new one starts where something sticks out and stops (a ledge facing into the jaws). Getting wider
+    further down, a chamfer and a sloped wall all stay in the same level: nothing can rest there."""
+    out, first = [], 0
+    for k in range(len(plan) - 1):
+        d, nxt = plan[k][0], plan[k + 1][0]
+        if nxt - d > 2.5 * EDGE:
+            continue                                    # the same stretch: no ledge in between
+        if not all(any(covers(b, q, LEDGE) for b in polys[k + 1]) for q in polys[k]):
+            out.append((first, k, (d + nxt) / 2.0))
+            first = k + 1
+    out.append((first, len(plan) - 1, d_tip))
+    return out
+
+
+# What one_level decided. plan: [(d_section, d_floor, sits)]. depth: how deep the part sits. reach: how far that
+# level goes into the jaw it reaches least (None: not known). biggest: it's the level of the biggest flat face in the jaws.
+# missing: the level picked isn't there any more, so this is the automatic one. wall: height of the wall it locates on.
+Sits = collections.namedtuple('Sits', 'plan depth reach biggest missing wall')
+# A level the part can sit on. below: where it ends, from the part's lowest point (0, or negative: above it), which
+# stays the same when the depth changes. outlines: at its end. sits: it's the automatic one.
+Level = collections.namedtuple('Level', 'depth below reach outlines sits')
+
+
+def _holding(plan, polys, d_main, d_tip, reach):
+    """(levels from _part_levels, index of d_main's, {index: reach} of those the part can sit on, the automatic one)."""
+    found = _part_levels(plan, polys, d_tip)
+    main = next((i for i, lv in enumerate(found) if lv[2] >= d_main - 2 * EDGE), len(found) - 1)
+    holds = {}
+    for i, (_, last, _) in enumerate(found):
+        deeper = [b for q in polys[last + 1:] for b in q]
+        left = [q for q in polys[last] if not any(covers(b, q, LEDGE) for b in deeper)]
+        if left:                                        # else deeper levels cut all of it away
+            holds[i] = reach(left) if reach else float('inf')
+    near = sorted(holds, key=lambda i: (abs(i - main), -i))
+    auto = next((i for i in near if holds[i] >= MIN_BITE), None)
+    return found, main, holds, max(near, key=lambda i: holds[i]) if auto is None else auto
+
+
+def level_list(plan, polys, d_main, d_tip, reach=None):
+    """The levels the part can sit on, from the jaw top down, to pick from."""
+    found, _, holds, auto = _holding(plan, polys, d_main, d_tip, reach)
+    return [Level(found[i][2], found[i][2] - d_tip, holds[i] if reach else None, polys[found[i][1]], i == auto)
+            for i in sorted(holds)]
+
+
+def find_level(belows, pick):
+    """Index of the level picked before (its `below`), or None when there isn't one there."""
+    near = [k for k, b in enumerate(belows) if pick is not None and abs(b - pick) <= LEDGE]
+    return min(near, key=lambda k: abs(belows[k] - pick)) if near else None
+
+
+def one_level(plan, polys, d_main, d_tip, clearance=LEVEL_CLEAR, reach=None, pick=None):
+    """Let the part sit and locate on one level only. plan: from levels(), polys: each section's outlines.
+
+    Automatic: the level that ends at the resting face d_main (or goes on past it: the rim around a
+    hollow underside). One that deeper levels cut away, or that doesn't reach MIN_BITE into both jaws,
+    can't hold the part: then it's the nearest level that can. When its wall is shorter than MIN_WALL
+    the level above it locates too. reach(outlines): how far they go into the jaw they reach least.
+    pick: the `below` of the level the user picked. That one is used as it is, and by itself.
+    The sitting level's outlines go down to exactly where it ends; the others `clearance` past their end.
+    Returns a Sits."""
+    found, main, holds, sit = _holding(plan, polys, d_main, d_tip, reach)
+    usable = sorted(holds)
+    k = find_level([found[i][2] - d_tip for i in usable], pick)
+    picked = k is not None
+    if picked:
+        sit = usable[k]
+    end, top = found[sit][2], sit                       # top: the first level that is cut to size
+    wall = lambda: end - (found[top - 1][2] if top else 0.0)
+    while top > 0 and not picked and wall() < MIN_WALL - 1e-6:
+        top -= 1
+    out = []
+    for i, (a, b, stop) in enumerate(found):
+        for d, floor in plan[a:b + 1]:
+            if top <= i <= sit:
+                floor = end
+            elif i < top:
+                floor = min(stop + clearance, end)
+            elif d < d_main:
+                floor = stop + clearance
+            out.append((d, floor, top <= i <= sit))
+    return Sits(out, end, holds[sit] if reach else None, sit == main, pick is not None and not picked, wall())
+
+
+def jaw_gap(spans):
+    """(lo, hi): the open space between the jaws, from each jaw's (start, end) across them. None when
+    they aren't on two sides of it."""
+    if len(spans) < 2:
+        return None
+    mid = (min(a for a, _ in spans) + max(b for _, b in spans)) / 2.0
+    near = [b for a, b in spans if (a + b) / 2.0 < mid]
+    far = [a for a, b in spans if (a + b) / 2.0 > mid]
+    if not near or not far or max(near) > min(far) + 1e-6:
+        return None
+    return max(near), min(far)
+
+
+def reach_into(polys, axis, gap):
+    """How far the outlines go over the jaw they reach least (negative: they stop short of it).
+    axis: the direction across the jaws, gap: from jaw_gap()."""
+    at = [p[0] * axis[0] + p[1] * axis[1] for q in polys for p in q]
+    return min(gap[0] - min(at), max(at) - gap[1])
+
+
+def part_corners_only(circles, part_circles, clearance):
+    """Of a widened outline's reliefs, those at a corner of the part. Where a widened outline meets the wall
+    the part locates on it has a small step of its own, and no part corner goes there. part_circles: the
+    reliefs of the outline before it was widened."""
+    far = 4.0 * clearance + 0.005
+    return [c for c in circles if any(_len(_sub(c[0], o[0])) <= far for o in part_circles)]
 
 
 def resting_face(faces, exposed):

@@ -630,11 +630,11 @@ def _work_offset(setup, n, notes):
         notes.append('Work offset {} not set (Fusion kept {}).'.format(offset_label(n), _current(p)))
 
 
-def op1_offset_now():
-    """The work offset the job's OP 1 setup has now (it may have been set by hand), or None."""
+def offset_now(name):
+    """The work offset the job's setup of this name has now (it may have been set by hand), or None."""
     try:
-        op1 = find_setup(_cam_product(adsk.core.Application.get().activeDocument), OP1_NAME)
-        return int(_current(op1.parameters.itemByName('job_workOffset')))
+        setup = find_setup(_cam_product(adsk.core.Application.get().activeDocument), name)
+        return int(_current(setup.parameters.itemByName('job_workOffset')))
     except Exception:
         return None
 
@@ -1028,6 +1028,46 @@ def _jaw_stock_later(design, setup, group):
             adsk.core.Application.get().userInterface.messageBox('\n'.join(notes), 'QuickStack Soft Jaws')
     queue_call(change)
     return ['its stock changes to the uncut jaws after you close this message.']
+
+
+def _wcs_differs(setup, zero, design):
+    """Does the OP2 Softjaws setup have to move to `zero` (WCS choice, work offset)? Only when QuickStack put its WCS
+    where it is, on the plate or (before 0.59.3) on the top center of the jaws: one picked by hand is left alone."""
+    now = lambda n: _current(setup.parameters.itemByName(n))
+    on = next((c for c, attr in ((WCS_PALLET, PALLET_ATTR), (WCS_PLATE_TOP, PLATE_TOP_ATTR))
+               if setup.name in _pallet_setups(design, attr)), None)
+    if on is None or now('wcs_orientation_mode') != 'coordinateSystem':
+        return (now('wcs_orientation_mode'), now('wcs_origin_mode'), now('wcs_origin_boxPoint')) == (
+            'axesZX', 'modelPoint', 'top center')
+    return on != zero[0] or now('job_workOffset') != str(zero[1])
+
+
+def softjaw_wcs_later(design, zero):
+    """Put an OP2 Softjaws setup that's already there on `zero`, OP 2's (WCS choice, work offset), once the dialog
+    has closed. Nothing when it's there, was picked by hand, or OP 2's zero is on the part. Returns notes."""
+    from . import fusion_stack, fusion_templates as ft
+    setup = find_setup(_cam(adsk.core.Application.get()), ft.SOFTJAW_SETUP)
+    if setup is None or zero is None or not _wcs_differs(setup, zero, design):
+        return []
+    find = stack_plate_top if zero[0] == WCS_PLATE_TOP else stack_base_origin
+    if find(fusion_stack.workholding_occurrences(design, 'op2')) is None:
+        return []                                       # no such point on this stack: OP 2 isn't on it either
+
+    def change():
+        now = find_setup(_cam(adsk.core.Application.get()), ft.SOFTJAW_SETUP)
+        if now is None:
+            return
+        trail.step('softjaw setup: WCS to OP 2\'s')
+        notes = []
+        if _wcs_on_plate(now, zero[0], fusion_stack.workholding_occurrences(design, 'op2'), notes, design):
+            _work_offset(now, zero[1], notes)
+        else:
+            notes.append('OP2 Softjaws: its WCS could not be moved to OP 2\'s zero. Pick it yourself.')
+        if notes:
+            adsk.core.Application.get().userInterface.messageBox('\n'.join(notes), 'QuickStack Soft Jaws')
+    queue_call(change)
+    return ['⚠ its WCS changes to OP 2\'s, {} {}, after you close this message. Generate and post its toolpaths '
+            'again before you run it.'.format(offset_label(zero[1]), WCS_LABELS[zero[0]])]
 
 
 def _previous_stock(setup, notes):
@@ -1931,9 +1971,8 @@ def _jaws_now_cut(design):
 
 def build_softjaw_setup(design, zero=None, cut=True):
     """Create the OP2 Softjaws setup (after OP 2 in the list) for cutting the jaws: model = the
-    cut soft jaws, stock = the same jaws before they were cut (_jaw_stock), WCS = model box top center,
-    or with `zero` (WCS choice, work offset; library.softjaw_zero) the same point on the plate and
-    offset as OP 1, fixtures = the rest of the OP 2 stack, machine = OP 2's, toolpaths from the template picked in New Job. An existing
+    cut soft jaws, stock = the same jaws before they were cut (_jaw_stock), WCS = `zero` (WCS choice, work offset;
+    library.softjaw_zero: the same point on the plate and offset as OP 2), or without it model box top center, fixtures = the rest of the OP 2 stack, machine = OP 2's, toolpaths from the template picked in New Job. An existing
     one is left as it is (Build's, made before the jaws were cut, gets its toolpaths now), except that
     toolpaths it never had are generated (not while an old OP 2
     stack is still in the job: the setup may be on its jaws). cut: the jaws have their
@@ -1994,9 +2033,8 @@ def build_softjaw_setup(design, zero=None, cut=True):
     op2 = find_setup(cam, OP2_NAME)
     trail.step('softjaw setup: stock and WCS')
     _jaw_stock(setup, jaws, notes)
-    # The OP 2 stack sits turned over in the job (like OP 2 itself), so the jaw tops face world
-    # -Z: same WCS as OP 2, which lands on the jaw top center with Z toward the spindle.
-    # X opposite to OP 1's, as the jaws sit on the machine for cutting.
+    # The OP 2 stack sits turned over in the job (like OP 2 itself), so the jaw tops face world -Z. On the
+    # jaw top center, X is opposite to OP 1's, as the jaws sit on the machine for cutting.
     stack = fusion_stack.workholding_occurrences(design, 'op2')
     base = stack_base_origin(stack)
     if base is not None:
@@ -2004,9 +2042,8 @@ def build_softjaw_setup(design, zero=None, cut=True):
     if zero and _wcs_on_plate(setup, zero[0], stack, notes, design):
         _work_offset(setup, zero[1], notes)
     else:
-        if zero:
-            notes.append('WCS: OP 1\'s zero could not be used, so it\'s on the top center of the jaws. '
-                         'Pick its work offset yourself.')
+        notes.append('WCS: {}, so it\'s on the top center of the jaws. Pick its work offset yourself.'.format(
+            'the zero on the plate could not be used' if zero else 'OP 2\'s zero is on the part'))
         _wcs(setup, 'model', True, notes, design.rootComponent, flip_x=True)
     if rest:
         trail.step('softjaw setup: fixtures')

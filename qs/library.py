@@ -170,8 +170,8 @@ OP2_OFFSET_DEFAULT = 2             # OP 2 defaults to G55, picked per job in Ori
 
 
 # Where the OP2 Softjaws setup (cutting the soft jaws) puts its WCS: a machine setting.
-SOFTJAW_ZERO_JAWS, SOFTJAW_ZERO_OP1 = 'jaws', 'op1'
-SOFTJAW_ZEROS = ((SOFTJAW_ZERO_JAWS, 'Top center of the jaws'),
+SOFTJAW_ZERO_OP2, SOFTJAW_ZERO_OP1 = 'op2', 'op1'
+SOFTJAW_ZEROS = ((SOFTJAW_ZERO_OP2, 'Same zero and offset as OP 2'),
                  (SOFTJAW_ZERO_OP1, 'Same zero and offset as OP 1'))
 
 
@@ -199,7 +199,7 @@ def offset_label(n):
 
 def clean_wcs(wcs):
     """A machine's {'op1': choice, 'op2': choice, 'op1_offset'?, 'softjaw'?}. op1 / op2 are None where
-    it has none yet; the last two are there only when they aren't the usual G54 / top of the jaws."""
+    it has none yet; the last two are there only when they aren't the usual G54 / OP 2's zero."""
     wcs = wcs if isinstance(wcs, dict) else {}
     ok = {'op1': OP1_WCS, 'op2': WCS_CHOICES}
     out = {k: wcs.get(k) if wcs.get(k) in ok[k] else None for k in ok}
@@ -221,21 +221,25 @@ def machine_op1_offset(machine):
 
 
 def machine_softjaw_zero(machine):
-    return clean_wcs((machine or {}).get('wcs')).get('softjaw', SOFTJAW_ZERO_JAWS)
+    return clean_wcs((machine or {}).get('wcs')).get('softjaw', SOFTJAW_ZERO_OP2)
 
 
-def softjaw_zero(job, machine, op1_now=None, default=None):
-    """(WCS choice, work offset) for the OP2 Softjaws setup when its machine says to use OP 1's zero,
-    else None (top center of the jaws, offset left alone). machine: the one the OP 2 stack is on.
+def softjaw_zero(job, machine, op1_now=None, default=None, op2_now=None):
+    """(WCS choice, work offset) for the OP2 Softjaws setup: OP 2's, or OP 1's when its machine says so. None
+    (top center of the jaws, offset left alone) when that zero is on the part, which isn't there yet when the
+    jaws are cut. machine: the one the OP 2 stack is on. op2_now: the offset OP 2's setup has now.
 
-    Only a zero on the plate can be shared: one on OP 1's stock is somewhere else once the soft jaw
-    vise is on, so that gives None too. When OP 1 is on this same machine its own offset is used:
+    OP 1's zero can only be shared when it's on the plate: one on its stock is somewhere else once the
+    soft jaw vise is on, so then it's OP 2's. When OP 1 is on this same machine its own offset is used:
     op1_now (what its setup has now, maybe set by hand), else the job's saved one. default: the OP 1
     WCS of a machine without its own (defaults.op1_wcs)."""
     choice = machine_wcs(machine) or default or OP1_WCS_DEFAULT
-    if machine_softjaw_zero(machine) != SOFTJAW_ZERO_OP1 or choice not in PLATE_WCS_CHOICES:
-        return None
     job = job or {}
+    if machine_softjaw_zero(machine) != SOFTJAW_ZERO_OP1 or choice not in PLATE_WCS_CHOICES:
+        choice = op2_wcs(job.get('op2_wcs'))
+        if choice not in PLATE_WCS_CHOICES:
+            return None
+        return choice, int(op2_now) if op2_now and op1_offset(op2_now) == int(op2_now) else op2_offset(job.get('op2_offset'))
     if job.get('machine') == (machine or {}).get('id'):
         for v in (op1_now, job.get('op1_offset')):
             if v and op1_offset(v) == int(v):

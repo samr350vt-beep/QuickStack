@@ -853,6 +853,51 @@ class SoftJawSetupAtBuild(FusionStandIn):
         self.assertEqual(self.build(False, kept=True, waiting=True, ops=2, same_stack=False), (False, False))
 
 
+class SoftJawSetupFollowsOp2(FusionStandIn):
+    JAW_TOP = {'wcs_orientation_mode': 'axesZX', 'wcs_origin_mode': 'modelPoint', 'wcs_origin_boxPoint': 'top center',
+               'job_workOffset': '1'}
+    TABLE = {'wcs_orientation_mode': 'coordinateSystem', 'wcs_origin_mode': 'point', 'wcs_origin_boxPoint': 'top center',
+             'job_workOffset': '2'}
+
+    def moves(self, now, zero, on=None, point=True):
+        """Does a setup that's already there get `zero`? on: where QuickStack put its WCS before."""
+        fs = self.load('fusion_setup')
+        setup = mock.MagicMock()
+        setup.name = 'OP2 Softjaws'
+        setup.parameters.itemByName.side_effect = lambda n: types.SimpleNamespace(expression="'{}'".format(now[n]))
+        jo = mock.MagicMock() if point else None
+        with mock.patch.object(fs, '_cam'), mock.patch.object(fs, 'find_setup', return_value=setup), \
+                mock.patch.object(fs, '_pallet_setups', lambda d, attr=None: {'OP2 Softjaws'} if attr == on else set()), \
+                mock.patch.object(fs, 'stack_base_origin', return_value=jo), \
+                mock.patch.object(fs, 'stack_plate_top', return_value=jo), \
+                mock.patch.object(self.load('fusion_stack'), 'workholding_occurrences', return_value=[]), \
+                mock.patch.object(fs, '_wcs_on_plate', return_value=True) as placed, \
+                mock.patch.object(fs, '_work_offset') as offset, \
+                mock.patch.object(fs, 'queue_call') as queued:
+            notes = fs.softjaw_wcs_later(None, zero)
+            self.assertFalse(placed.called)                         # never inside the command
+            if queued.called:
+                queued.call_args[0][0]()
+                self.assertEqual((placed.call_args[0][1], offset.call_args[0][1]), zero)
+        self.assertEqual(bool(notes), queued.called)
+        return queued.called
+
+    def test_one_on_the_jaws_goes_to_op2s_zero(self):
+        self.assertTrue(self.moves(self.JAW_TOP, ('pallet', 2)))
+        self.assertFalse(self.moves(self.JAW_TOP, None))            # OP 2's zero is on the part
+        self.assertFalse(self.moves(self.JAW_TOP, ('plate_top', 2), point=False))
+
+    def test_one_on_the_table_follows_op2(self):
+        self.assertFalse(self.moves(self.TABLE, ('pallet', 2), 'wcs_pallet'))
+        self.assertTrue(self.moves(self.TABLE, ('pallet', 3), 'wcs_pallet'))
+        self.assertTrue(self.moves(self.TABLE, ('plate_top', 2), 'wcs_pallet'))
+
+    def test_one_picked_by_hand_stays(self):
+        self.assertFalse(self.moves(self.TABLE, ('pallet', 3)))
+        self.assertFalse(self.moves(dict(self.JAW_TOP, wcs_origin_boxPoint='bottom center'), ('pallet', 2)))
+        self.assertFalse(self.moves(dict(self.JAW_TOP, wcs_origin_mode='stockPoint'), ('pallet', 2), 'wcs_pallet'))
+
+
 class SoftJawsShowsItsOp(FusionStandIn):
     def show(self, only):
         """OP 2's stack was hidden by Build; what shows when Soft Jaws runs."""

@@ -1,6 +1,7 @@
 """Soft Jaws: cut OP 2's soft jaw blanks to hold the part.
 
-Zero-clearance pocket from the part's sections through the grip depth, a relief at every sharp
+Zero-clearance pocket from the part's sections through the grip depth at the one level it sits on,
+clearance around and under its other levels (softjaw.one_level), a relief at every sharp
 corner of the part that pushes into the jaw, sized for the relief end mill. The jaws are made
 local to the job first (the library blanks are never touched).
 """
@@ -29,7 +30,7 @@ from . import ops as qo
 from . import softjaw as SJ
 from . import trail
 from . import jaw_choice as jc
-from .library import Library, softjaw_zero, with_shift, saved_shift
+from .library import Library, SOFTJAW_ZERO_OP2, machine_softjaw_zero, softjaw_zero, with_shift, saved_shift
 from .fusion_register import library_path, open_library, active_design, _fit_rows
 
 CMD_ID = 'QuickStack_SoftJaws'
@@ -38,6 +39,11 @@ SK_PREFIX = 'QS softjaw '
 REST_FLOOR = 'On the pocket floor'
 REST_PARALLELS = 'On parallels (jaws grip the sides only)'
 INFO_CHARS = 44         # characters that fit on a row of the dialog's full-width text (a little under)
+AUTO_LEVEL = 'Automatic'
+# The level the part sits on, and its others: (appearance in the job, Fusion's own one it's made from, colour)
+FUSION_APPEARANCES = 'BA5EE55E-9982-449B-9D66-9F036540E140'
+SITS_LOOK = ('QuickStack level the part sits on', 'Prism-118', (40, 200, 80))        # Plastic - Matte (Green)
+OTHER_LOOK = ('QuickStack other levels', 'Prism-115', (50, 130, 255))               # Plastic - Matte (Blue)
 _handlers = []
 
 
@@ -99,14 +105,17 @@ def _section_into(sk, body, z):
     tb = tbm.copy(body)
     plane = adsk.core.Plane.create(adsk.core.Point3D.create(0, 0, z), adsk.core.Vector3D.create(0, 0, 1))
     wire = tbm.planeIntersection(tb, plane)
-    if wire is None:
-        return []
+    return [] if wire is None else _draw(sk, [e.geometry for e in wire.edges])
+
+
+def _draw(sk, curves):
+    """Draw world-space curves into the sketch. Returns the sketch curves."""
     to_sk = sk.transform.copy()
     to_sk.invert()                                         # world -> sketch space
     out = []
     lines = sk.sketchCurves.sketchLines
-    for e in wire.edges:
-        g = e.geometry.copy()
+    for c in curves:
+        g = c.copy()
         g.transformBy(to_sk)
         kind = g.objectType.split('::')[-1]
         if kind == 'Line3D':
@@ -167,10 +176,10 @@ def _exposed(face, copies, heights, s):
     return 1.0 - covered / float(len(pts))
 
 
-def _main_face_z(bodies, s):
-    """World Z of the part's main resting face for OP 2: the flat face with the most area that points
-    into the jaws (s = +1 for world +Z, -1 for -Z) and isn't above a deeper piece of the part.
-    None if there is no such face."""
+def _main_face(bodies, s):
+    """Finds the part's main resting face for OP 2: the flat face with the most area that points into the jaws
+    (s = +1 for world +Z, -1 for -Z) and isn't above a deeper piece of the part. Returns a function: its world Z
+    among the faces deeper than jaw_top (None: among all of them), or None if there is no such face."""
     copies = _copies(bodies)
     faces = []
     for b in copies:
@@ -181,8 +190,17 @@ def _main_face_z(bodies, s):
             if n.z * s >= 0.999:
                 faces.append(f)
     heights = _change_heights(copies)
-    return SJ.resting_face([(f.area, f.pointOnFace.z) for f in faces],
-                           lambda k: _exposed(faces[k], copies, heights, s))
+    shares = {}                                       # slow to find, and the same at every depth
+
+    def exposed(k):
+        if k not in shares:
+            shares[k] = _exposed(faces[k], copies, heights, s)
+        return shares[k]
+
+    def find(jaw_top=None):
+        at = [k for k, f in enumerate(faces) if jaw_top is None or s * (f.pointOnFace.z - jaw_top) > 1e-4]
+        return SJ.resting_face([(faces[k].area, faces[k].pointOnFace.z) for k in at], lambda i: exposed(at[i]))
+    return find
 
 
 def _width_across(design, held):
@@ -205,7 +223,7 @@ def _width_across(design, held):
 
 def _measured_held(design, held):
     """The recorded OP 2 hold, moved onto the part where it really is: centred on its outline
-    and at its top face (OP 2's bottom). Orientation stays as recorded."""
+    and at its lowest point in OP 2, which the depth is measured to. Orientation stays as recorded."""
     bodies = _part_bodies(design)
     if not bodies:
         return held
@@ -214,32 +232,29 @@ def _measured_held(design, held):
         bb = b.boundingBox
         xs += [bb.minPoint.x, bb.maxPoint.x]
         ys += [bb.minPoint.y, bb.maxPoint.y]
-    z_lo, z_hi = _z_range(bodies)
-    # OP 2 rests on its main bottom face (a boss below it gets its own deeper pocket), so the
-    # depth is measured from that face, not from the tip of a boss.
-    z_main = _main_face_z(bodies, +1)
     out = [list(row) for row in held]
     out[0][3] = (min(xs) + max(xs)) / 2.0
     out[1][3] = (min(ys) + max(ys)) / 2.0
-    out[2][3] = z_main if z_main is not None and z_main > z_lo + 1e-4 else z_hi
+    out[2][3] = _z_range(bodies)[1]
     return out
 
 
 # ------------------------------------------------------------------ sketch geometry
 
 def _segments(curves):
-    """(start, end, t_start, t_end) in sketch 2D for each sketch curve, plus sample points."""
+    """(start, end, t_start, t_end) in 2D for each curve (sketch curve, edge or plain geometry), plus sample points."""
     segs, samples = [], []
     for c in curves:
         try:
-            ev = c.geometry.evaluator
+            g = c if isinstance(c, adsk.core.Curve3D) else c.geometry
+            ev = g.evaluator
             ok, p0, p1 = ev.getParameterExtents()
             ok, a = ev.getPointAtParameter(p0)
             ok, b = ev.getPointAtParameter(p1)
             ok, ta = ev.getFirstDerivative(p0)
             ok, tb = ev.getFirstDerivative(p1)
             # Curves need close points: outlines are compared with each other (SJ.covers).
-            n = 8 if c.geometry.objectType.endswith('Line3D') else 48
+            n = 8 if g.objectType.endswith('Line3D') else 48
             ok, qs = ev.getPointsAtParameters([p0 + (p1 - p0) * k / float(n) for k in range(n + 1)])
             pts = [(q.x, q.y) for q in qs]
         except Exception:
@@ -288,17 +303,103 @@ def _outer(polys):
             if not any(j != i and _inside(poly[0], polys[j]) for j in range(len(polys)))]
 
 
-def _outlines(copies, z):
-    """The part's outer outlines at world Z, as point lists. Nothing is drawn in the job."""
+def _slice(copies, z):
+    """Each body's cut at world Z, as wires. Fusion raises an error for a body the plane misses: left out."""
     tbm = adsk.fusion.TemporaryBRepManager.get()
     plane = adsk.core.Plane.create(adsk.core.Point3D.create(0, 0, z), adsk.core.Vector3D.create(0, 0, 1))
-    edges = []
-    for b in copies:
-        wire = tbm.planeIntersection(b, plane)
-        if wire is not None:
-            edges.extend(wire.edges)
+    cuts = [tbm.planeIntersection(b, plane) for b in copies if b.boundingBox.minPoint.z < z < b.boundingBox.maxPoint.z]
+    return [c for c in cuts if c is not None]
+
+
+def _outlines(copies, z):
+    """The part's outer outlines at world Z, as point lists. Nothing is drawn in the job."""
+    edges = [e for cut in _slice(copies, z) for e in cut.edges]
     polys = [poly for _, poly in _loops(_segments(edges))]
     return [polys[i] for i in _outer(polys)]
+
+
+# ------------------------------------------------------------------ levels with clearance
+
+def _sheet(tbm, curves, grow=0.0):
+    """A flat sheet body inside a closed loop of curves, made `grow` bigger all round. Corners stay sharp."""
+    wire = tbm.createWireFromCurves(curves, False)[0]
+    if grow <= 0:
+        return tbm.createFaceFromPlanarWires([wire])
+    up, sharp = adsk.core.Vector3D.create(0, 0, 1), adsk.fusion.OffsetCornerTypes.ExtendedOffsetCornerType
+    best, size = None, 0.0
+    for d in (grow, -grow):                               # which way is out depends on how the loop runs
+        for w in wire.wires.item(0).offsetPlanarWire(up, d, sharp).wires:
+            # More than one when a notch closes up: the outside one is the biggest.
+            f = tbm.createFaceFromPlanarWires([tbm.createWireFromCurves([e.geometry for e in w.edges], False)[0]])
+            a = sum(x.area for x in f.faces)
+            if a > size:
+                best, size = f, a
+    return best
+
+
+def _join(tbm, sheets, how=None):
+    """The sheets as one (or `how` instead of a union). None when there's nothing left."""
+    out = None
+    for s in sheets:
+        if s is None:
+            continue
+        if out is None:
+            out = tbm.copy(s)
+        elif not tbm.booleanOperation(out, s, adsk.fusion.BooleanTypes.UnionBooleanType if how is None else how):
+            raise RuntimeError('Fusion could not combine two outlines.')
+        if out.faces.count == 0:
+            return None
+    return out
+
+
+def _outer_edges(sheet):
+    """The curves around each face of a sheet, holes left out: one list for each face."""
+    return [[e.geometry for e in next(lp for lp in f.loops if lp.isOuter).edges] for f in sheet.faces]
+
+
+def _level_sheet(tbm, copies, z, flat_z):
+    """The part's outer outlines at world Z as a sheet, moved to flat_z. Holes are filled."""
+    loops = []
+    for cut in _slice(copies, z):
+        for w in cut.wires:
+            curves = [e.geometry for e in w.edges]
+            loops.append((curves, _loops(_segments(w.edges))[0][1]))
+    move = adsk.core.Matrix3D.create()
+    move.translation = adsk.core.Vector3D.create(0, 0, flat_z - z)
+    sheets = []
+    for i in _outer([poly for _, poly in loops]):
+        s = _sheet(tbm, loops[i][0])
+        tbm.transform(s, move)
+        sheets.append(s)
+    return _join(tbm, sheets)
+
+
+def _with_clearance(tbm, level, sits, clear):
+    """The curves to cut for a level the part doesn't sit on: its outline, `clear` bigger all round, except
+    where that would cut into the wall the part locates on. level, sits: sheets at the same height."""
+    kinds = adsk.fusion.BooleanTypes
+    grown = _join(tbm, [_sheet(tbm, c, clear) for c in _outer_edges(level)])
+    parts = [level, _join(tbm, [grown, sits], kinds.IntersectionBooleanType)]
+    beyond = _join(tbm, [level, sits], kinds.DifferenceBooleanType)   # what sticks out past the sitting level
+    for f, curves in zip(beyond.faces, _outer_edges(beyond)) if beyond else ():
+        if f.area > SJ.FIT * sum(e.length for e in f.edges):          # not a sliver of two walls in line
+            parts.append(_sheet(tbm, curves, clear))
+    return _outer_edges(_join(tbm, parts))
+
+
+def _reach(jaw_list, held):
+    """How far outlines go into the jaw they reach least, as a function of them. None if the jaws can't be told apart."""
+    y = (held[0][1], held[1][1])
+    big = max(b.volume for b in jaw_list)
+    spans = []
+    for b in jaw_list:
+        if b.volume < big / 4.0:
+            continue                                      # a screw or a pin in the jaw file
+        lo, hi = b.boundingBox.minPoint, b.boundingBox.maxPoint
+        at = [px * y[0] + py * y[1] for px in (lo.x, hi.x) for py in (lo.y, hi.y)]
+        spans.append((min(at), max(at)))
+    gap = SJ.jaw_gap(spans)
+    return None if gap is None else lambda polys: SJ.reach_into(polys, y, gap)
 
 
 # ------------------------------------------------------------------ the cut
@@ -309,8 +410,10 @@ RELIEF_TIP = ('End mill size: a circle the size of the relief end mill at each s
 
 
 def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0.0254, corner_cl=0.0254,
-             blank=None, relief_style=SJ.RELIEF_MILL):
-    """Cut the pocket into the jaw bodies. Returns (reliefs made, notes)."""
+             blank=None, relief_style=SJ.RELIEF_MILL, radial=SJ.LEVEL_CLEAR,
+             axial=SJ.LEVEL_CLEAR, pick=None):
+    """Cut the pocket into the jaw bodies. radial, axial: room around and under the levels the part doesn't sit on.
+    pick: the level it does sit on (softjaw.Level.below), None for automatic. Returns (reliefs made, notes)."""
     root = design.rootComponent
     notes = []
     for sk in list(root.sketches):
@@ -336,28 +439,52 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0
     sgn = 1 if (jz_hi - pz_hi) >= (pz_lo - jz_lo) else -1
     jaw_top = jz_lo if sgn > 0 else jz_hi             # jaw face the part enters through
     tip = pz_hi if sgn > 0 else pz_lo                  # deepest point of the part (boss tip)
-    z_main = _main_face_z(bodies, sgn)
-    if z_main is None or sgn * (z_main - jaw_top) <= 1e-4:
+    z_main = _main_face(bodies, sgn)(jaw_top)         # the biggest one that's in the jaws
+    if z_main is None:
         z_main = tip
     d_main, d_tip = sgn * (z_main - jaw_top), sgn * (tip - jaw_top)
     try:
         copies = _copies(bodies)
-        plan = SJ.levels(d_main, d_tip, slices, changes=[sgn * (z - jaw_top) for z in _change_heights(copies)])
+        plan = SJ.levels(d_main, d_tip, slices, clearance=axial, changes=[sgn * (z - jaw_top) for z in _change_heights(copies)])
     except ValueError as ex:
         raise RuntimeError(str(ex))
     looked = len(plan)
-    # On parallels every section is cut right through, whatever its floor.
-    keep = SJ.needed([(_outlines(copies, jaw_top + sgn * d), f if rest == REST_FLOOR else 0.0) for d, f in plan])
+    polys = [_outlines(copies, jaw_top + sgn * d) for d, _ in plan]
+    if rest == REST_FLOOR:
+        plan, d_sits, reach, biggest, missing, wall = SJ.one_level(
+            plan, polys, d_main, d_tip, axial, _reach(jaw_list, held), pick)
+    else:
+        # On parallels every section is cut right through, whatever its floor: the widest outline locates.
+        plan = [(d, 0.0, True) for d, _ in plan]
+    keep = SJ.needed([(p, f) for p, (_, f, _) in zip(polys, plan)])
     plan = [plan[i] for i in keep]
     trail.step('soft jaws: part looked at in {} heights, cutting the outline at {} deep'.format(
-        looked, ', '.join('{:.4f}'.format(d) for d, _ in plan)))
-    boss = d_tip - d_main > 1e-4
-    notes_band = 'Pocket {} deep to the part\'s resting face{}.'.format(
-        _L(design, d_main), '; boss pocket {} deeper (+.010" clearance)'.format(_L(design, d_tip - d_main))
-        if boss else '')
+        looked, ', '.join('{:.4f}{}'.format(d, '' if sits else ' (+{:.4f})'.format(radial)) for d, _, sits in plan)))
+    others = any(not sits for _, _, sits in plan)
+    if rest != REST_FLOOR:
+        notes_band = 'Pocket cut right through: the part sits on parallels.'
+    else:
+        notes_band = 'The part sits {} deep and locates on the walls there (green).'.format(_L(design, d_sits))
+        if others:
+            notes_band += ' Its other levels (blue) have {} clearance around them and {} under them.'.format(
+                _L(design, radial) if radial > 0 else 'no', _L(design, axial) if axial > 0 else 'none')
+        if missing:
+            notes.append('⚠ The level you picked before isn\'t in the jaws any more, so the part sits on the automatic '
+                         'one. To use another, pick it in Part sits and locates on.')
+        if reach is not None and reach <= 0:
+            notes.append('⚠ The level the part sits on doesn\'t reach over both jaws at this gap, so they can\'t hold it. '
+                         'Use a smaller jaw gap, or pick another level.')
+        elif pick is not None and not missing:
+            if others and wall < SJ.MIN_WALL - 1e-6:
+                notes.append('⚠ The level you picked has a wall only {} tall, and that is all the jaws hold.'.format(
+                    _L(design, wall)))
+        elif not biggest:
+            notes.append('⚠ The biggest flat face in the jaws doesn\'t reach far enough over both of them, or a deeper level '
+                         'is in its way, so the part sits on another level. Check that it can hold the part.')
     small_r = SJ.relief_radius(tool_d)               # the smallest relief cut
     reliefs_made = 0
     cutters = []
+    cutter_sits = []                 # for each cutter: does it cut the level the part sits on?
     cusps = []
     for coll in (root.features.combineFeatures, root.features.extrudeFeatures):   # a previous run
         for f in [coll.item(i) for i in range(coll.count)]:
@@ -367,9 +494,25 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0
                 except Exception:
                     pass
     vol_before = _volume(jaw_list)
+    tbm = adsk.fusion.TemporaryBRepManager.get()
+    sheet_of = lambda d: _level_sheet(tbm, copies, jaw_top + sgn * d, 0.0)
+    sits_on = None                   # the sitting level's outlines as one sheet, made when another level needs it
     seen = set()                     # (outline signature, floor) of slices already cut
-    for k, (d_sec, d_floor) in enumerate(plan):
+    for k, (d_sec, d_floor, sits) in enumerate(plan):
         zs = jaw_top + sgn * d_sec
+        wider = None                 # the outline with clearance, for a level the part doesn't sit on
+        if not sits and radial > 0:
+            try:
+                if sits_on is None:
+                    sits_on = _join(tbm, [sheet_of(d) for d, _, s in plan if s])
+                level = sheet_of(d_sec)
+                wider, own = _with_clearance(tbm, level, sits_on, radial), _outer_edges(level)
+            except Exception as ex:
+                from . import fusion_setup
+                fusion_setup.clear_api_error()
+                trail.step('soft jaws: no clearance at {:.4f} ({})'.format(d_sec, ex))
+                notes.append('⚠ No clearance around the part\'s level {} deep: Fusion could not widen its outline, so '
+                             'it was cut to size there. Widen that wall by hand.'.format(_L(design, d_sec)))
         pin = root.constructionPlanes.createInput()
         pin.setByOffset(root.xYConstructionPlane, adsk.core.ValueInput.createByReal(zs))
         plane = root.constructionPlanes.add(pin)
@@ -378,7 +521,13 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0
         sk = root.sketches.add(plane)
         sk.name = SK_PREFIX + 'section {}'.format(k + 1)
         curves = []
-        for b in bodies:
+        if wider:
+            down = adsk.core.Matrix3D.create()
+            down.translation = adsk.core.Vector3D.create(0, 0, zs)
+            for c in (c for loop in wider for c in loop):
+                c.transformBy(down)
+                curves += _draw(sk, [c])
+        for b in bodies if not wider else ():
             try:
                 ents = sk.projectCutEdges(b)
                 curves.extend(ents.item(i) for i in range(ents.count))
@@ -402,14 +551,22 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0
         outer = _outer(polys)
         holes = [i for i in range(len(polys)) if i not in outer]
         circles = []
-        for i in outer:
-            for c, r, cps in SJ.corner_reliefs(loops[i][0], tool_d, relief_style, corner_cl):
-                sk.sketchCurves.sketchCircles.addByCenterRadius(adsk.core.Point3D.create(c[0], c[1], 0), r)
-                circles.append((c, r))
-                small_r = min(small_r, r)
-                for q in cps:                             # where the bone breaks through: fillet later
-                    w = sk.sketchToModelSpace(adsk.core.Point3D.create(q[0], q[1], 0))
-                    cusps.append((w.x, w.y))
+        found = [x for i in outer for x in SJ.corner_reliefs(loops[i][0], tool_d, relief_style, corner_cl)]
+        if wider:
+            to_sk = sk.transform.copy()
+            to_sk.invert()
+            for c in (c for loop in own for c in loop):
+                c.transformBy(to_sk)
+            part = [x for loop in own for lp, _ in _loops(_segments(loop))
+                    for x in SJ.corner_reliefs(lp, tool_d, relief_style, corner_cl)]
+            found = SJ.part_corners_only(found, part, radial)
+        for c, r, cps in found:
+            sk.sketchCurves.sketchCircles.addByCenterRadius(adsk.core.Point3D.create(c[0], c[1], 0), r)
+            circles.append((c, r))
+            small_r = min(small_r, r)
+            for q in cps:                                 # where the bone breaks through: fillet later
+                w = sk.sketchToModelSpace(adsk.core.Point3D.create(q[0], q[1], 0))
+                cusps.append((w.x, w.y))
         reliefs_made += len(circles)
 
         cut = adsk.core.ObjectCollection.create()
@@ -460,6 +617,7 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0
             feat.name = SK_PREFIX + 'cutter {}'.format(k + 1)
             for bi in range(feat.bodies.count):
                 cutters.append(feat.bodies.item(bi))
+                cutter_sits.append(sits)
         except Exception as ex:
             notes.append('Section {} cutter failed: {}'.format(k + 1, ex))
         sk.isVisible = False
@@ -482,6 +640,12 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0
             except Exception:
                 pass
         jaw_list = _fresh_jaws(jaw_list)
+        try:
+            _colour_levels(design, jaw_list, cutters, cutter_sits if rest == REST_FLOOR else [], fillet_r)
+        except Exception as ex:                       # only the colours: the jaws are cut
+            from . import fusion_setup
+            fusion_setup.clear_api_error()
+            trail.step('soft jaws: levels not coloured ({})'.format(ex))
     vol_after = _volume(jaw_list)
     if blank is None and vol_before is not None and vol_after is not None and vol_before - vol_after < 1e-6:
         notes.append('The jaws did not lose any material (volume {:.4f} before and after). The cutters are '
@@ -490,6 +654,65 @@ def cut_jaws(design, jaw_bodies, held, depth, rest, tool_d, slices=3, fillet_r=0
         notes.append('No sharp corners found to relieve.')
     notes.insert(0, notes_band)
     return reliefs_made, notes, jaws_cut, len(jaw_list)
+
+
+def _look(design, look):
+    """The job's own copy of one of Fusion's appearances."""
+    name, source, rgb = look
+    got = design.appearances.itemByName(name)
+    if got is None:
+        lib = adsk.core.Application.get().materialLibraries.itemById(FUSION_APPEARANCES)
+        got = design.appearances.addByCopy(lib.appearances.itemById(source), name)
+        # Fusion's own green and blue are too dark to see down in a pocket.
+        colour = adsk.core.ColorProperty.cast(got.appearanceProperties.itemById('opaque_albedo'))
+        if colour is not None:
+            colour.value = adsk.core.Color.create(*(rgb + (255,)))
+    return got
+
+
+def _colour_levels(design, jaw_list, cutters, sits, fillet_r):
+    """Paint the pocket: green where the part sits and locates, blue at its other levels. Colours from the cut
+    before are taken off first. sits: for each cutter, whether it's the sitting level's ([]: no colours)."""
+    tbm = adsk.fusion.TemporaryBRepManager.get()
+    on = adsk.fusion.PointContainment.PointOnPointContainment
+    solids = [(tbm.copy(c), s) for c, s in zip(cutters, sits)]
+    green, blue = (_look(design, SITS_LOOK), _look(design, OTHER_LOOK)) if solids else (None, None)
+    count = {True: 0, False: 0}
+    for jb in jaw_list:
+        for f in jb.faces:
+            if f.appearance is not None and f.appearance.name in (SITS_LOOK[0], OTHER_LOOK[0]):
+                f.appearance = None
+        # A cut face lies on the cutter that made it. Where two levels share a wall, the part locates on it: a wall
+        # is checked at a height inside each cutter, because it can go on past the one the point is in.
+        level, flat = {}, set()
+        for f in jb.faces:
+            p, box = f.pointOnFace, f.boundingBox
+            lo, hi = box.minPoint.z, box.maxPoint.z
+            if hi - lo < 1e-4:
+                flat.add(f.tempId)
+            touch = []
+            for c, s in solids:
+                a, b = max(lo, c.boundingBox.minPoint.z), min(hi, c.boundingBox.maxPoint.z)
+                z = (a + b) / 2.0 if b - a > 1e-3 else p.z
+                if c.pointContainment(adsk.core.Point3D.create(p.x, p.y, z)) == on:
+                    touch.append(s)
+            if touch:
+                level[f.tempId] = any(touch)
+        # The small fillets beside the reliefs were added after the cut: they take the colour
+        # of the wall they're on, not of the floor they meet.
+        for f in jb.faces:
+            g = f.geometry
+            if f.tempId not in level and g.surfaceType == adsk.core.SurfaceTypes.CylinderSurfaceType and \
+                    abs(g.radius - fillet_r) < 1e-4:
+                near = [level[n.tempId] for e in f.edges for n in e.faces
+                        if n.tempId in level and n.tempId not in flat]
+                if near:
+                    f.appearance = green if all(near) else blue
+        for f in jb.faces:
+            if f.tempId in level:
+                f.appearance = green if level[f.tempId] else blue
+                count[level[f.tempId]] += 1
+    trail.step('soft jaws: {} green faces, {} blue'.format(count[True], count[False]))
 
 
 _REPLACED = '__replaced__'
@@ -722,15 +945,28 @@ def _volume(bodies):
 # ------------------------------------------------------------------ command
 
 def cutting_zero(design, lib, stack):
-    """(WCS choice, work offset) for the OP2 Softjaws setup, or None for the top of the jaws."""
+    """(WCS choice, work offset) for the OP2 Softjaws setup: OP 2's (or OP 1's, a machine setting). None for the
+    top of the jaws, when OP 2's zero is on the part."""
     from . import fusion_setup
     from . import defaults as qd
     from .fusion_register import load_config
     machine = lib.machines.get(stack.get('machine'))
-    return softjaw_zero(_job(design), machine, fusion_setup.op1_offset_now(), qd.op1_wcs(machine, load_config()))
+    return softjaw_zero(_job(design), machine, fusion_setup.offset_now(fusion_setup.OP1_NAME),
+                        qd.op1_wcs(machine, load_config()), fusion_setup.offset_now(fusion_setup.OP2_NAME))
+
+
+def follow_op2(design, lib, stack):
+    """An OP2 Softjaws setup that's already there gets OP 2's zero and offset, unless its machine uses OP 1's.
+    Returns notes."""
+    from . import fusion_setup
+    if machine_softjaw_zero(lib.machines.get(stack.get('machine'))) != SOFTJAW_ZERO_OP2:
+        return []
+    return fusion_setup.softjaw_wcs_later(design, cutting_zero(design, lib, stack))
 
 
 class _Controller(object):
+    cg, pick = None, None
+
     def __init__(self, cmd):
         self.cmd = cmd
         self.inputs = cmd.commandInputs
@@ -745,6 +981,11 @@ class _Controller(object):
         self.held = frames.get('op2')
         self.saved = job.get('softjaw') or {}
         # Orient's Jaw gap; older jobs: the gap last cut at, then where Orient put the jaws.
+        self.shift = saved_shift(job, 'op2') or (0.0, 0.0, 0.0)
+        self.pick = None                              # the level picked to sit on (softjaw.Level.below); None: automatic
+        self.levels = []                              # the ones in the dropdown, after Automatic
+        self.part = None                              # what was measured on the part (see _part_look)
+        self._filling = False
         self.gap = job.get('op2_gap') or self.saved.get('opening_cm') or _widths(self.design).get('op2') or 2.54
 
     def problem(self):
@@ -775,10 +1016,22 @@ class _Controller(object):
             return
         units = self.design.unitsManager.defaultLengthUnits
         V = lambda key, label, cm: i.addValueInput(key, label, units, adsk.core.ValueInput.createByReal(cm))
-        V('depth', 'Part depth in the jaws', self.saved.get('depth_cm', 0.635))
+        past = 0.0
+        if _part_bodies(self.design):
+            main, z_hi = self._part_look()[:2]
+            past = z_hi - (z_hi if main() is None else main())
+        depth, self.pick = SJ.start_depth(self.saved, past)
+        V('depth', 'Part depth in the jaws', depth).tooltip = (
+            'How far the part goes into the jaws: from the jaw top down to the part\'s lowest point, steps and bosses '
+            'included.')
         rest = i.addDropDownCommandInput('rest', 'Part rests', adsk.core.DropDownStyles.TextListDropDownStyle)
         for lab in (REST_FLOOR, REST_PARALLELS):
             rest.listItems.add(lab, lab == self.saved.get('rest', REST_FLOOR))
+        i.addDropDownCommandInput('sits_on', 'Part sits and locates on',
+                                  adsk.core.DropDownStyles.TextListDropDownStyle).tooltip = (
+            'The one level cut to the part\'s exact size: green on the part now, and in the jaws after the cut. Its other '
+            'levels are blue and get the clearances below.\nAutomatic: the biggest flat face in the jaws, if it reaches far enough '
+            'over both jaws.\nNot used on parallels.')
         from . import defaults as qd
         from .fusion_register import load_config
         V('tool', 'Corner relief end mill', self.saved.get('tool_cm') or qd.get(load_config())['relief_tool_cm'])
@@ -788,6 +1041,11 @@ class _Controller(object):
             style.listItems.add(lab, key == now)
         style.tooltip = RELIEF_TIP
         V('corner_cl', 'Relief clearance past part corners', self.saved.get('corner_cl_cm', 0.0254))
+        old = self.saved.get('level_cl_cm', SJ.LEVEL_CLEAR)
+        V('radial', 'Radial clearance, other levels', self.saved.get('radial_cm', old)).tooltip = (
+            'Room around the levels the part doesn\'t sit on, on every side.\nNot used on parallels.')
+        V('axial', 'Axial clearance, other levels', self.saved.get('axial_cm', old)).tooltip = (
+            'Room under the levels the part doesn\'t sit on.\nNot used on parallels.')
         V('fillet', 'Fillet where reliefs meet walls', self.saved.get('fillet_cm', 0.0254))
         V('opening', 'Jaw gap when cutting', self.gap).tooltip = (
             'How far apart the jaws sit when the pocket is cut. Starts at Build Job\'s Jaw gap; a change here is '
@@ -795,13 +1053,115 @@ class _Controller(object):
         i.addIntegerSpinnerCommandInput('slices', 'Sections through the depth', 1, 9, 1, self.saved.get('slices', 3)).tooltip = (
             'QuickStack always looks at the part wherever its shape changes. This adds evenly spaced looks in '
             'between, for a part with curved sides.')
-        info = ('Stack: {} · jaws: {}. Zero clearance; reliefs only at the part\'s sharp corners.'
+        info = ('Stack: {} · jaws: {}. Zero clearance at the level the part sits on; reliefs at its sharp corners.'
                 .format(self.stack['name'], self.jaw['name']))
         _fit_rows(i.addTextBoxCommandInput('info', '', info, 3, True), info, INFO_CHARS)
-        self.cmd.setDialogInitialSize(500, 360)
+        self.cmd.setDialogInitialSize(500, 430)
+        self._fill_levels()
+
+    # -------------------------------------------------------------- the levels, in the dialog
+
+    def _part_look(self):
+        """(finder of the biggest flat face, deepest z, heights where the shape changes, outlines at a z). The part
+        doesn't move while the dialog is open, so it's measured once."""
+        if self.part is None:
+            bodies = _part_bodies(self.design)
+            copies, seen = _copies(bodies), {}
+
+            def outlines(z):
+                k = round(z, 6)
+                if k not in seen:
+                    seen[k] = _outlines(copies, z)
+                return seen[k]
+
+            self.part = (_main_face(bodies, +1), _z_range(bodies)[1], _change_heights(copies), outlines)
+        return self.part
+
+    def _levels_now(self):
+        """The levels in the jaws at the depth and gap typed now, as the cut will find them."""
+        depth, opening = self.inputs.itemById('depth').value, self.inputs.itemById('opening').value
+        main, z_hi, heights, outlines = self._part_look()
+        top = z_hi - (depth - self.shift[2])           # the jaw top, with the part raised as in Build Job
+        z_main = main(top)
+        if z_main is None:
+            z_main = z_hi
+        plan = SJ.levels(z_main - top, z_hi - top, 1, changes=[z - top for z in heights])
+        y = (self.held[0][1], self.held[1][1])
+        mid = self.held[0][3] * y[0] + self.held[1][3] * y[1]
+        half = opening / 2.0 + abs(self.shift[1])
+        return top, SJ.level_list(plan, [outlines(top + d) for d, _ in plan], z_main - top, z_hi - top,
+                                  lambda polys: SJ.reach_into(polys, y, (mid - half, mid + half)))
+
+    def _level_text(self, v):
+        um = self.design.unitsManager
+        num = lambda cm: '{:.3f}'.format(um.convert(cm, 'cm', um.defaultLengthUnits)).rstrip('0').rstrip('.')
+        spans = []
+        for c in (0, 1):                               # along the jaws, and across them
+            at = [p[0] * self.held[0][c] + p[1] * self.held[1][c] for q in v.outlines for p in q]
+            spans.append(max(at) - min(at))
+        size = [num(w) for w in sorted(spans, reverse=True)]
+        return '{} deep ({} x {}){}'.format(_L(self.design, v.depth), size[0], size[1],
+                                            ', not over both jaws' if v.reach is not None and v.reach <= 0 else '')
+
+    def _fill_levels(self):
+        """The dropdown for the depth and gap typed now. The level picked stays picked while it's in the jaws."""
+        i = self.inputs
+        floor = i.itemById('rest').selectedItem.name == REST_FLOOR
+        for key in ('sits_on', 'radial', 'axial'):
+            i.itemById(key).isEnabled = floor
+        try:
+            self.top, self.levels = self._levels_now()
+        except Exception as ex:                       # a depth being typed: the cut says what's wrong
+            trail.step('soft jaws: levels not listed ({})'.format(ex))
+            self.levels = []
+        at = SJ.find_level([v.below for v in self.levels], self.pick)
+        auto = next((v for v in self.levels if v.sits), None)
+        self._filling = True
+        try:
+            box = i.itemById('sits_on')
+            box.listItems.clear()
+            box.listItems.add(AUTO_LEVEL if auto is None else '{}: {} deep'.format(AUTO_LEVEL, _L(self.design, auto.depth)),
+                              at is None)
+            for k, v in enumerate(self.levels):
+                box.listItems.add(self._level_text(v), k == at)
+        finally:
+            self._filling = False
+
+    def changed(self, inp):
+        if inp is None or self._filling:
+            return
+        if inp.id == 'sits_on' and inp.selectedItem is not None:
+            k = inp.selectedItem.index - 1
+            self.pick = self.levels[k].below if 0 <= k < len(self.levels) else None
+        elif inp.id in ('depth', 'opening', 'rest'):
+            self._fill_levels()
+
+    def clear_preview(self):
+        if self.cg is not None:
+            try:
+                self.cg.deleteMe()
+            except Exception:
+                pass
+            self.cg = None
+
+    def preview(self):
+        """Each level's outline on the part, over everything else: green where it sits, blue for the others."""
+        self.clear_preview()
+        if not self.levels or self.inputs.itemById('rest').selectedItem.name != REST_FLOOR:
+            return
+        at = SJ.find_level([v.below for v in self.levels], self.pick)
+        self.cg = self.design.rootComponent.customGraphicsGroups.add()
+        self.cg.depthPriority = 1
+        for k, v in enumerate(self.levels):
+            sits = v.sits if at is None else k == at
+            colour = adsk.fusion.CustomGraphicsSolidColorEffect.create(
+                adsk.core.Color.create(*((SITS_LOOK if sits else OTHER_LOOK)[2] + (255,))))
+            for poly in v.outlines:
+                xyz = [c for p in list(poly) + [poly[0]] for c in (p[0], p[1], self.top + v.depth)]
+                line = self.cg.addLines(adsk.fusion.CustomGraphicsCoordinates.create(xyz), [], True, [])
+                line.color, line.weight, line.depthPriority = colour, (5 if sits else 3), 1
 
     def _zero(self):
-        """(WCS choice, work offset) for the OP2 Softjaws setup, or None for the top of the jaws."""
         return cutting_zero(self.design, self.lib, self.stack)
 
     def _link(self, opening, held, shift):
@@ -820,6 +1180,7 @@ class _Controller(object):
 
     def execute(self):
         from . import fusion_stack
+        self.clear_preview()
         i = self.inputs
         depth, tool = i.itemById('depth').value, i.itemById('tool').value
         opening, slices = i.itemById('opening').value, i.itemById('slices').value
@@ -916,6 +1277,7 @@ class _Controller(object):
         trail.step('soft jaws: cutting the pocket')
         fillet = max(0.0, i.itemById('fillet').value)
         corner_cl = max(0.0, i.itemById('corner_cl').value)
+        radial, axial = (max(0.0, i.itemById(k).value) for k in ('radial', 'axial'))
         style = {lab: key for key, lab in SJ.RELIEF_LABELS}[i.itemById('relief_style').selectedItem.name]
         blank = _blank_jaw(self.lib, self.stack)
         try:
@@ -925,7 +1287,8 @@ class _Controller(object):
             fusion_setup.clear_api_error()
             trail.step('soft jaws: uncut copies not made ({})'.format(ex))
         made, notes, jaws_cut, jaw_total = cut_jaws(self.design, jaws, self.held, depth, rest, tool, slices,
-                                                    fillet, corner_cl, blank=blank, relief_style=style)
+                                                    fillet, corner_cl, blank=blank, relief_style=style,
+                                                    radial=radial, axial=axial, pick=self.pick)
         link_notes = self._link(opening, held, shift)
         replaced = any(n.startswith(_REPLACED) for n in notes)
         notes = link_notes + [n for n in notes if not n.startswith(_REPLACED)]
@@ -935,8 +1298,9 @@ class _Controller(object):
                 notes.append(range_note)
 
         job = _job(self.design)
-        job['softjaw'] = {'depth_cm': depth, 'rest': rest, 'tool_cm': tool, 'opening_cm': opening,
+        job['softjaw'] = {'tip_depth_cm': depth, 'rest': rest, 'tool_cm': tool, 'opening_cm': opening,
                           'fillet_cm': fillet, 'corner_cl_cm': corner_cl, 'relief_style': style,
+                          'radial_cm': radial, 'axial_cm': axial, 'sits_below_cm': self.pick,
                           'slices': slices, 'cut_shift': list(shift or (0.0, 0.0, 0.0))}
         # Orient must see the gap the jaws are really at, or its next run would move them off their cut.
         job['op2_gap'], job['op2_gap_set'] = opening, True
@@ -950,7 +1314,8 @@ class _Controller(object):
         try:
             # A NEW setup, made inside the command like Orient's new setups (which have always
             # worked); generating from the after-close step took Fusion down.
-            notes += ['OP2 Softjaws: ' + n for n in fusion_setup.build_softjaw_setup(self.design, self._zero(), cut=jaws_cut > 0)]
+            notes += ['OP2 Softjaws: ' + n for n in fusion_setup.build_softjaw_setup(
+                self.design, self._zero(), cut=jaws_cut > 0) + follow_op2(self.design, self.lib, self.stack)]
         except Exception as ex:
             notes.append('OP2 Softjaws setup not made: {}'.format(ex))
         try:
@@ -1011,9 +1376,33 @@ class _Created(adsk.core.CommandCreatedEventHandler):
                     except Exception:
                         _ui().messageBox('Soft Jaws failed:\n' + traceback.format_exc(), 'QuickStack')
 
-            h = Execute()
-            args.command.execute.add(h)
-            _handlers.append(h)
+            class Changed(adsk.core.InputChangedEventHandler):
+                def notify(self, a):
+                    try:
+                        ctl.changed(a.input)
+                    except Exception:
+                        _ui().messageBox(traceback.format_exc(), 'QuickStack')
+
+            class Preview(adsk.core.CommandEventHandler):
+                def notify(self, a):
+                    try:
+                        ctl.preview()
+                    except Exception as ex:            # only the colours on the part
+                        trail.step('soft jaws: no preview ({})'.format(ex))
+                    a.isValidResult = False            # nothing is cut until OK
+
+            class Destroy(adsk.core.CommandEventHandler):
+                def notify(self, a):
+                    ctl.clear_preview()
+
+            ok = ctl.problem() is None
+            pairs = [(args.command.execute, Execute())]
+            if ok:
+                pairs += [(args.command.inputChanged, Changed()), (args.command.executePreview, Preview()),
+                          (args.command.destroy, Destroy())]
+            for ev, h in pairs:
+                ev.add(h)
+                _handlers.append(h)
         except Exception:
             _ui().messageBox(traceback.format_exc(), 'QuickStack')
 
@@ -1023,7 +1412,7 @@ def start(panel, resources):
     from .fusion_ui import clear_command
     clear_command(ui, CMD_ID)
     cd = ui.commandDefinitions.itemById(CMD_ID) or ui.commandDefinitions.addButtonDefinition(
-        CMD_ID, 'Soft Jaws', 'Cut the OP 2 soft jaws to hold the part: zero clearance, relief corners.',
+        CMD_ID, 'Soft Jaws', 'Cut the OP 2 soft jaws to hold the part: zero clearance at one level, relief corners.',
         os.path.join(resources, 'softjaws'))
     h = _Created()
     cd.commandCreated.add(h)

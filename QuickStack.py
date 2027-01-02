@@ -1,5 +1,6 @@
 """QuickStack add-in entry point: adds a QUICKSTACK tab to the Design workspace."""
 
+import gc
 import os
 import sys
 import traceback
@@ -222,6 +223,18 @@ def run(context):
     _safe_build('run')
 
 
+def _let_go():
+    """Free every Fusion body QuickStack still holds: fixture copies, and the dialogs' own. Closing Fusion ends
+    Python after its modeler, and a body freed that late crashes it."""
+    for name, mod in list(sys.modules.items()):
+        kept = getattr(mod, '_handlers', None) if name.startswith('qs.') else None
+        if isinstance(kept, list):                       # also when a stop() before this one failed
+            kept.clear()
+    from qs import fusion_stack
+    fusion_stack.forget_copies()
+    gc.collect()                                         # a dialog and its handlers hold on to each other
+
+
 def stop(context):
     try:
         from qs import fusion_saveguard
@@ -281,5 +294,9 @@ def stop(context):
                 p.deleteMe()
         if tab:
             tab.deleteMe()
+    except Exception:
+        pass
+    try:
+        _let_go()
     except Exception:
         pass

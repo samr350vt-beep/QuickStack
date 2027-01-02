@@ -154,6 +154,11 @@ def remove_stack(design, key=None):
 _COPY_CACHE = {}
 
 
+def forget_copies():
+    """Free the fixture copies kept in memory."""
+    _COPY_CACHE.clear()
+
+
 def _find_file(urn, label):
     """The library file for a fixture, with a plain reason when Fusion can't find it."""
     data = adsk.core.Application.get().data

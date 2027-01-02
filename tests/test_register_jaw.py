@@ -35,6 +35,17 @@ class JawReach(FusionStandIn):
             bRepBodies=list(bodies), allOccurrences=[])
         return self.load('fusion_register').jaw_reach(types.SimpleNamespace(rootComponent=root))
 
+    def test_only_a_vise_jaw_can_face_the_wrong_way(self):
+        reg = self.load('fusion_register')
+        frames = {n: [[1.0, 0, 0, x], [0, 1.0, 0, 0], [0, 0, 1.0, 0], [0, 0, 0, 1.0]]
+                  for n, x in (('FM_Bolt', 0.0), ('FM_Grip', -2.0))}
+        lib = types.SimpleNamespace(only_chucks=lambda t: t == 'round')
+        ask = lambda kind, t, lib=lib: reg._faces_wrong(kind, t, {'lib': lib, 'jaw_frames': frames})
+        self.assertIn('backwards', ask('hard_jaw', 'vise'))
+        self.assertIn('backwards', ask('soft_jaw', 'vise', None))
+        self.assertIsNone(ask('hard_jaw', 'round'))
+        self.assertIsNone(ask('vise', 'vise'))
+
     def test_measured(self):
         got, problem = self.reach(body(-2.0, 3.0), body(-9.0, 9.0, visible=False))
         self.assertIsNone(problem)

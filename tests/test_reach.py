@@ -36,6 +36,20 @@ class MeasureTests(unittest.TestCase):
         self.assertIsNone(RE.measure({'FM_Bolt': at(0)}))
         self.assertIsNone(RE.measure({'FM_Grip': at(1)}))
 
+    def test_a_jaw_that_faces_the_wrong_way(self):
+        def turned(deg, frames=SOFT):
+            return dict(frames, FM_Bolt=X.mul(frames['FM_Bolt'], X.rotz(deg)))
+        for frames in (SERRATED, SOFT, turned(5), {'FM_Bolt': at(0)}, {'FM_Bolt': at(0), 'FM_Grip': at(0)}):
+            self.assertIsNone(RE.facing_problem(frames))
+        for deg in (90, -90):
+            self.assertIn('sideways', RE.facing_problem(turned(deg)))
+        self.assertIn('backwards', RE.facing_problem(turned(180)))
+        # A little off center, on a step right at the bolt: not a turned jaw.
+        self.assertIsNone(RE.facing_problem({'FM_Bolt': at(0), 'FM_Grip': X.trans((0.0, 0.4, 1.0))}))
+        # Wherever the jaw sits in its file.
+        place = X.mul(X.trans((5.0, -2.0, 7.0)), X.rotz(90))
+        self.assertIsNone(RE.facing_problem({k: X.mul(place, f) for k, f in SOFT.items()}))
+
     def test_touching(self):
         self.assertAlmostEqual(RE.touching(RE.measure(SERRATED, SERRATED_ENDS), False), 0.704)
         self.assertAlmostEqual(RE.touching(RE.measure(SERRATED, SERRATED_ENDS), True), 8.34)   # just under AR's 84
@@ -86,6 +100,13 @@ class ClampRangeTests(unittest.TestCase):
     def jaw(self, urn, name, kind, frames, ends=None, measured=True):
         self.lib.register(urn, name, kind, list(frames), jaw_interface='KSC3',
                           reach=RE.measure(frames, ends) if measured else None)
+
+    def test_jaws_only_for_a_chuck(self):
+        self.assertFalse(self.lib.only_chucks('KSC3'))                # a vise's
+        self.assertFalse(self.lib.only_chucks('new'))                 # nothing registered for them yet
+        self.lib.register('urn:chuck', 'Chuck', nm.CHUCK, ['FM_Center', 'FM_JawSeat_A1', 'FM_ZP_96'],
+                          jaw_interface='Round', jaw_counts=[3])
+        self.assertTrue(self.lib.only_chucks('round'))
 
     def vise(self, range_jaw, ranges=RANGES):
         return self.lib.register('urn:ksc', 'KSC3 Base', nm.VISE, VISE, jaw_interface='KSC3', carriage='urn:car',

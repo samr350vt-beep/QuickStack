@@ -664,13 +664,14 @@
         <p>Stack shows a stack's range as <i>These jaws clamp</i>, Library as <i>Clamps</i>.</p>
       </div>
     </details>
-    <details class="sub" id="register-jaw" data-find="not measured yet grips dovetail flat lip tip pocket floor">
+    <details class="sub" id="register-jaw" data-find="not measured yet sideways backwards wrong way grips dovetail flat lip tip pocket floor">
       <summary>Jaws: measuring, and How it grips</summary>
       <div>
         <ul>
           <li><b>Jaws are measured when you register them</b>, so their clamping range can be worked out. The bodies have to be showing. If a dialog says a jaw is <i>not measured yet</i>, or you changed its shape, open it and register it again.</li>
           <li><b>Check</b> shows how much of the bottom of the stock a flat jaw grips, from FM_Grip up to the top of the gripping face. Build Job warns when there's less stock than that <a href="#orient-build">under the part</a>.</li>
           <li><b>How it grips</b>: <i>Flat / step</i> or <i>5th Axis vise dovetail</i>.</li>
+          <li><b>A jaw that faces the wrong way</b>: in a vise, FM_Bolt's X (its red arrow) has to point from the bolt to the part. Check warns when it runs along the jaw, or points away from FM_Grip. You can still register it: a jaw whose step is behind its bolt is right that way. Look at it with <b>Show in 3D</b> if you aren't sure.</li>
           <li><b>Below the step: jaw face sticks in</b> (hard jaws): how far each jaw's flat face under the step sits in past the edge of the step. Only stacks set to <i>Top of jaw base</i> use it, so the jaws close on the part's real width when it's held down there. 3 mm on a Makro-Grip 77 jaw.</li>
           <li><b>Flat stock: pocket floor below jaw top</b> and <b>lip tip back from the corner</b> (dovetail jaws): used when the jaws hold <a href="#orient-dovetail">flat stock on the dovetail edge</a>. Measure them on the jaw with Inspect &gt; Measure. The lip tip is the chamfer's size.</li>
         </ul>

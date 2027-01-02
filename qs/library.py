@@ -465,6 +465,12 @@ class Library(object):
         want = _iface({'jaw_interface': jaw_type})
         return [j for j in self.of_kind(*nm.JAWS) if _iface(j) == want]
 
+    def only_chucks(self, jaw_type):
+        """Do these jaws fit a chuck in the library, and no vise?"""
+        want = _iface({'jaw_interface': jaw_type})
+        kinds = {e['kind'] for e in self.of_kind(*nm.JAWED) if _iface(e) == want}
+        return kinds == {nm.CHUCK}
+
     def range_jaw_guess(self, jaw_type, urn=None):
         """For Register: the jaw a vise's clamping range is for. The one it was saved with, else the
         only hard jaw of its type (vendors give the range for their hard jaws), else None."""

@@ -28,6 +28,7 @@ from . import xform as X
 # A jaw's points count as its gripping face from this far in front of it (cm, serrations) to this far
 # behind it (a broken top edge). A higher step further back doesn't touch the stock.
 FACE_FRONT, FACE_BACK = 0.1, 0.3
+SIDEWAYS = 0.5         # cm: FM_Grip further to the side of FM_Bolt than this, and than it's forward, is a turned X
 
 
 def _height(at, turned, points):
@@ -65,6 +66,23 @@ def measure(frames, ends=None, points=()):
     if heights:
         out['heights'] = heights
     return out
+
+
+def facing_problem(frames):
+    """What's wrong with the way a vise jaw faces, or None. A vise puts FM_Bolt's X toward the middle, so X
+    has to run from the bolt to the gripping face. (A chuck doesn't use X: see xform._chuck.)"""
+    bolt, grip = (nm.find(list(frames), n) for n in (nm.BOLT, nm.GRIP))
+    if bolt is None or grip is None:
+        return None
+    x, y, _ = X.apply(X.inv(frames[bolt]), X.origin(frames[grip]))
+    if abs(y) > max(abs(x), SIDEWAYS):
+        return ('FM_Bolt\'s X runs along the jaw, not toward FM_Grip, so a stack may put this jaw in sideways. Turn '
+                'FM_Bolt so its X points at the part, or run Rig again and pick X along the jaw\'s length.')
+    if x < -0.01:
+        return ('FM_Bolt\'s X points away from FM_Grip, so a stack may put this jaw in backwards. Ignore this if the '
+                'step that holds the part is behind the bolt. If not, turn FM_Bolt so its X points at the part, or '
+                'run Rig again.')
+    return None
 
 
 def grip_reach(reach, turned, seat=nm.SEAT_STEP):

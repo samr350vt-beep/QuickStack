@@ -388,9 +388,11 @@ def _build(cmd):
     _fit_rows(inputs.addTextBoxCommandInput('lib', 'Library', library_path(), 2, True), library_path())
 
     cmd.setDialogInitialSize(420, 520)
+    from .fusion_fixcache import origin_frames
     reach, reach_problem = jaw_reach(design)
     state = {'fm_keys': fm_keys, 'design': design, 'doc': doc, 'carriages': state_carriages, 'lib': lib,
              'carriage_keys': carriage_keys, 'urn': doc.dataFile.id if doc.dataFile else None,
+             'jaw_frames': origin_frames(design.rootComponent),
              'reach': reach, 'reach_problem': reach_problem, 'range_jaws': {}, 'range_type': None,
              'existing': existing is not None}
 
@@ -487,6 +489,14 @@ def _rigged_jaws_on(design):
         return None
 
 
+def _faces_wrong(kind, jaw_type, state):
+    """What's wrong with the way this jaw faces in a vise (reach.facing_problem), or None."""
+    lib = state.get('lib')
+    if kind not in nm.JAWS or (lib is not None and lib.only_chucks(jaw_type)):
+        return None
+    return RE.facing_problem(state['jaw_frames'])
+
+
 def _problems(inputs, state):
     """(errors, warnings) for the current dialog values."""
     kind = _kind(inputs)
@@ -570,6 +580,9 @@ def _problems(inputs, state):
         warns.append('Could not measure how far up the stock this jaw grips: nothing on the jaw goes up from '
                      'FM_Grip. Check that FM_Grip is on the step the stock sits on. Until then Build Job '
                      'uses the machine\'s Jaws grip number.')
+    turned = _faces_wrong(kind, inputs.itemById('iface').value, state)
+    if turned:
+        warns.append(turned)
     loose = loose_occurrences(design)
     if loose:
         errs.append('Not grounded (would stay behind when the fixture moves): ' + ', '.join(loose) +
